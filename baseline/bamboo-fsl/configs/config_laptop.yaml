@@ -1,0 +1,25 @@
+# Laptop smoke-test entry point.
+# Run with: python -m src.train --config-name=config_laptop
+# Purpose: verify the pipeline end-to-end on CPU in a few minutes and get a
+# rough peek at performance. NOT for reporting results.
+defaults:
+  - dataset: bamboo_laptop
+  - model: prototypical_laptop
+  - training: laptop
+  - evaluation: laptop
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: laptop_smoke
+seed: 42
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+checkpoint_dir: ${hydra:runtime.cwd}/checkpoints/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

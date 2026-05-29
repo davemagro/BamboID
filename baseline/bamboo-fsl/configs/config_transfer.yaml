@@ -1,0 +1,21 @@
+defaults:
+  - dataset: bamboo
+  - model: resnet50       # override: model=dino_vits for DINO
+  - training: transfer
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: transfer_resnet50   # override when changing backbone
+
+seed: 42
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+checkpoint_dir: ${hydra:runtime.cwd}/checkpoints/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

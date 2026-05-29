@@ -1,0 +1,16 @@
+# Laptop sanity-check config for linear probe evaluation.
+classifier: linear_probe
+
+n_way: 4
+k_shot: 5
+n_query: 5
+n_episodes: 30
+
+probe_n_steps: 30   # fewer steps per episode for speed on CPU
+probe_lr: 0.01
+probe_weight_decay: 0.001
+
+bootstrap_ci: 0.95
+eval_split: val
+
+output_dir: results/eval_fsl

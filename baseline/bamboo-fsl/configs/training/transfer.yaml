@@ -1,0 +1,36 @@
+# Training config for backbone fine-tuning (transfer learning).
+# Smaller LR and warmup since we start from a pretrained model.
+batch_size: 32
+n_epochs: 50
+val_frequency: 1
+
+# Val phase: episodic NN on novel classes (monitoring only)
+n_way: 4
+k_shot: 5
+n_query: 15
+val_episodes: 50
+
+optimizer:
+  name: adamw
+  lr: 0.0001          # small LR — fine-tuning a pretrained model
+  weight_decay: 0.05
+  betas: [0.9, 0.999]
+
+scheduler:
+  name: warmup_cosine
+  warmup_epochs: 5
+  T_max: 50
+  min_lr: 0.0000001
+
+mixed_precision: false
+gradient_clip: 1.0
+
+early_stopping:
+  enabled: true
+  patience: 15
+  min_delta: 0.001
+
+checkpoint:
+  save_best: true
+  save_last: true
+  save_every_n_epochs: 0

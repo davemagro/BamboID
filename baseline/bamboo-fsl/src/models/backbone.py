@@ -1,0 +1,183 @@
+"""Backbone factory and EmbeddingNet wrapper.
+
+Backbones are swappable via the ``backbone`` config key. The output is always
+a fixed-dimensional embedding vector, ready for prototype computation.
+
+Supported backbones (Week 1-2 benchmarking targets):
+    - resnet18
+    - resnet34
+    - resnet50
+    - mobilenet_v3_large
+    - efficientnet_b0
+"""
+
+from __future__ import annotations
+
+from typing import Dict, Optional
+
+import torch
+import torch.nn as nn
+import torchvision.models as tvm
+
+
+_BACKBONE_FEATURE_DIMS: Dict[str, int] = {
+    "resnet18": 512,
+    "resnet34": 512,
+    "resnet50": 2048,
+    "mobilenet_v3_large": 960,
+    "efficientnet_b0": 1280,
+    "dino_vits16": 384,
+    "dinov2_vits14": 384,
+}
+
+
+def build_backbone(name: str, pretrained: bool = True) -> tuple[nn.Module, int]:
+    """Instantiate a backbone and return (backbone, feature_dim).
+
+    The backbone's classification head is removed; output is a feature
+    vector from the global average-pooled penultimate layer.
+
+    Args:
+        name: Backbone identifier (see module docstring for options).
+        pretrained: Load ImageNet-1k weights when True.
+
+    Returns:
+        Tuple of (backbone_module, output_feature_dim).
+
+    Raises:
+        ValueError: If ``name`` is not a supported backbone.
+    """
+    weights_arg = "DEFAULT" if pretrained else None
+
+    if name == "resnet18":
+        model = tvm.resnet18(weights=weights_arg)
+        model.fc = nn.Identity()
+        feat_dim = 512
+    elif name == "resnet34":
+        model = tvm.resnet34(weights=weights_arg)
+        model.fc = nn.Identity()
+        feat_dim = 512
+    elif name == "resnet50":
+        model = tvm.resnet50(weights=weights_arg)
+        model.fc = nn.Identity()
+        feat_dim = 2048
+    elif name == "mobilenet_v3_large":
+        model = tvm.mobilenet_v3_large(weights=weights_arg)
+        # MobileNetV3 classifier: [Linear(960,1280), Hardswish, Dropout, Linear]
+        model.classifier = nn.Identity()
+        feat_dim = 960
+    elif name == "efficientnet_b0":
+        model = tvm.efficientnet_b0(weights=weights_arg)
+        model.classifier = nn.Identity()
+        feat_dim = 1280
+    elif name == "dino_vits16":
+        # Self-supervised ViT-S/16 from DINO (Facebook Research).
+        # Outputs 384-dim CLS token; no classification head by default.
+        model = torch.hub.load(
+            "facebookresearch/dino:main",
+            "dino_vits16",
+            pretrained=pretrained,
+            verbose=False,
+        )
+        feat_dim = 384
+    elif name == "dinov2_vits14":
+        # DINOv2 ViT-S/14 (Facebook Research). Stronger self-supervised features
+        # than DINO v1; same 384-dim CLS token output, patch size 14 instead of 16.
+        model = torch.hub.load(
+            "facebookresearch/dinov2",
+            "dinov2_vits14",
+            pretrained=pretrained,
+            verbose=False,
+        )
+        feat_dim = 384
+    else:
+        supported = sorted(_BACKBONE_FEATURE_DIMS)
+        raise ValueError(
+            f"Unknown backbone '{name}'. Supported: {supported}"
+        )
+
+    return model, feat_dim
+
+
+class EmbeddingNet(nn.Module):
+    """Backbone + optional projection head that outputs L2-normalized embeddings.
+
+    Args:
+        backbone_name: Backbone identifier passed to ``build_backbone``.
+        embedding_dim: Dimensionality of the output embedding space.
+        pretrained: Load pretrained backbone weights.
+        dropout: Dropout rate applied before the projection linear layer.
+        freeze_backbone: If True, backbone weights are frozen (only projection
+            head is trained). Useful for linear probing baselines.
+        use_projection_head: If False, skip the projection and return the raw
+            backbone feature (embedding_dim is ignored; actual dim is returned).
+
+    Forward input:
+        x: ``(B, C, H, W)`` image tensor.
+
+    Forward output:
+        Embedding tensor ``(B, embedding_dim)``, L2-normalized.
+    """
+
+    def __init__(
+        self,
+        backbone_name: str = "resnet18",
+        embedding_dim: int = 512,
+        pretrained: bool = True,
+        dropout: float = 0.1,
+        freeze_backbone: bool = False,
+        use_projection_head: bool = True,
+    ) -> None:
+        super().__init__()
+        self.backbone_name = backbone_name
+        self.embedding_dim = embedding_dim
+
+        self.backbone, feat_dim = build_backbone(backbone_name, pretrained)
+
+        if freeze_backbone:
+            for p in self.backbone.parameters():
+                p.requires_grad_(False)
+
+        if use_projection_head:
+            self.head: nn.Module = nn.Sequential(
+                nn.Dropout(p=dropout),
+                nn.Linear(feat_dim, embedding_dim),
+                nn.BatchNorm1d(embedding_dim),
+                nn.ReLU(inplace=True),
+                nn.Linear(embedding_dim, embedding_dim),
+            )
+        else:
+            self.head = nn.Identity()
+            self.embedding_dim = feat_dim
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Encode images to L2-normalized embeddings.
+
+        Args:
+            x: Image batch of shape ``(B, C, H, W)``.
+
+        Returns:
+            Normalized embeddings of shape ``(B, embedding_dim)``.
+        """
+        features = self.backbone(x)
+        embeddings = self.head(features)
+        return nn.functional.normalize(embeddings, p=2, dim=1)
+
+    def trainable_parameters(self) -> list[nn.Parameter]:
+        """Return only the parameters that require gradients."""
+        return [p for p in self.parameters() if p.requires_grad]
+
+    def parameter_count(self) -> Dict[str, int]:
+        """Return dict with total and trainable parameter counts."""
+        total = sum(p.numel() for p in self.parameters())
+        trainable = sum(p.numel() for p in self.parameters() if p.requires_grad)
+        return {"total": total, "trainable": trainable}
+
+    def __repr__(self) -> str:
+        counts = self.parameter_count()
+        return (
+            f"EmbeddingNet(backbone={self.backbone_name!r}, "
+            f"embedding_dim={self.embedding_dim}, "
+            f"params={counts['total']:,}, "
+            f"trainable={counts['trainable']:,})"
+        )

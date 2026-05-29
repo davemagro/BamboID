@@ -1,0 +1,57 @@
+defaults:
+  - dataset: bamboo
+  - model: dino_vits             # Phase 1 winner: DINO ViT-S/16 (frozen, off-the-shelf)
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: eval_ood_dino_lp
+
+seed: 42
+backbone_checkpoint: null        # null => off-the-shelf pretrained DINO ViT-S/16
+
+# Leave-Out-Species OOD detection settings.
+#
+# Protocol: partition the dataset's species into KNOWN (in-distribution) and
+# HELD-OUT (OOD). The linear classifier + Mahalanobis/kNN statistics are fit
+# ONLY on the KNOWN species' *fit* split. At test time, KNOWN test images are
+# ID and HELD-OUT species images are OOD. Each OOD method must score HELD-OUT
+# samples as more OOD (higher score) than KNOWN samples.
+ood:
+  n_holdout: 4                   # species held out as OOD per fold (default => 9 known / 4 OOD)
+  n_folds: 5                     # random folds; each draws a different held-out set
+  holdout_species: null          # e.g. "bolo,tinik,budha,bagacay" -> single explicit fold (overrides folds)
+  seed: 42                       # fold/draw RNG seed (independent of global cfg.seed)
+
+  id_train_frac: 0.7             # per KNOWN species: fraction used to FIT (rest = ID test)
+  min_images_per_known: 4        # degenerate-fold guard: KNOWN species need >= this many images
+
+  # Species-label flags from the Label Studio export (annotated.json). Images
+  # whose species_flag is in exclude_species_flags are dropped from EVERYTHING
+  # (fit, ID test, OOD test) before scoring — a suspect/incorrect label would
+  # corrupt the class statistics or give an unreliable ground truth. This mirrors
+  # eval_lolo_part_balanced.py. Set exclude_species_flags: [] to disable.
+  annotated_json: results/annotated.json
+  exclude_species_flags: [possibly_wrong, definitely_wrong]
+
+  # Method hyper-parameters
+  knn_k: 5                       # kNN: distance to the k-th nearest neighbor
+  knn_metric: cosine             # cosine | euclidean (on L2-normalized embeddings)
+  energy_T: 1.0                  # Energy temperature
+  mahalanobis_eps: 1.0e-6        # diagonal jitter added before inverting the covariance
+
+  # Linear-probe head (same recipe as eval_lolo / Phase 1 canonical)
+  probe_n_steps: 100
+  probe_lr: 0.01
+  probe_weight_decay: 0.001
+
+  redraw_attempts: 50            # bounded retries when a random fold fails the guard
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

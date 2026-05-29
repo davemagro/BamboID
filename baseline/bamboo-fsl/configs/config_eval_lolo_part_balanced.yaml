@@ -1,0 +1,64 @@
+defaults:
+  - dataset: bamboo
+  - model: dino_vits             # Phase 1 winner: DINO ViT-S/16
+  - evaluation: linear_probe     # Phase 1 winner: LinearProbe
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: eval_lolo_pb_J3   # override per J value
+
+seed: 42
+backbone_checkpoint: null
+
+# Part-balanced LOLO settings
+lolo:
+  # === Core part-balance parameter ===
+  j_per_part: 3                # shots per morphological part (leaf/internode_cluster/node/whole)
+                               # total gallery k = j_per_part × 4  (e.g. J=3 → k=12)
+  # Experiment sweep values:
+  #   J=1 → k=4   (python scripts/eval_lolo_part_balanced.py lolo.j_per_part=1 experiment_name=eval_lolo_pb_J1)
+  #   J=2 → k=8   (python scripts/eval_lolo_part_balanced.py lolo.j_per_part=2 experiment_name=eval_lolo_pb_J2)
+  #   J=3 → k=12  (default — comparable to LOLO k=10 baseline)
+  #   J=5 → k=20  (python scripts/eval_lolo_part_balanced.py lolo.j_per_part=5 experiment_name=eval_lolo_pb_J5)
+
+  # === Query settings ===
+  n_query: 5                   # query group size (fixed — mirrors deployment: 5-shot decision)
+  min_image_draws: 3           # each query image must appear in ≥ this many groups
+
+  # === Gallery seeds (average multiple draws to reduce sampling variance) ===
+  gallery_seed: 42
+  gallery_seeds: [42, 123, 456, 789, 1337]
+
+  # === Baseline toggle ===
+  run_random_baseline: true    # run a random-k gallery (same k) in parallel for direct comparison
+
+  # === Mislabelled-image exclusion ===
+  # Images whose species_flag annotation is in this list are dropped from the
+  # whole dataset (gallery + query + centering) — a wrong species label both
+  # corrupts the prototype and makes the query ground-truth unreliable.
+  # Set to [] to keep all images, or [definitely_wrong] to keep borderline ones.
+  exclude_species_flags: [possibly_wrong, definitely_wrong]
+
+  # === Part-map source ===
+  # Label Studio export with primary_part annotations. Resolved relative to the
+  # invocation cwd, then to the project root. The join to on-disk images uses a
+  # collision-proof location/species/filename key (bare filenames are not
+  # unique across locations).
+  annotated_json: results/annotated.json
+
+  # === Camera classification (for fold logging — does not change eval) ===
+  rpi_location_prefixes:
+    - "ua-"
+    - "nagdayao-"
+    - "calog-road-side"
+    - "millamena"
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

@@ -1,0 +1,20 @@
+# Model configuration for Prototypical Network
+backbone: resnet18          # resnet18 | resnet34 | resnet50 | mobilenet_v3_large | efficientnet_b0
+pretrained: true            # Load ImageNet weights
+freeze_backbone: false      # Freeze backbone; only train projection head
+# dropout: 0.1               # Dropout rate in projection head
+
+# Embedding
+# embedding_dim: 512          # Output embedding dimensionality
+# use_projection_head: true   # Add linear projection after backbone pooling
+embedding_dim: 256          # Actually compress, don't just pass through
+use_projection_head: true   # Keeps it, but now it's meaningful
+dropout: 0.2                # Slightly more regularization for small dataset
+
+# Distance metric
+distance_metric: euclidean  # euclidean | cosine | mahalanobis | learned
+
+# Learned metric MLP (only used when distance_metric=learned)
+learned_metric:
+  hidden_dim: 256
+  n_layers: 2

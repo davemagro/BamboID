@@ -1,0 +1,19 @@
+# Laptop smoke-test evaluation config.
+# Few episodes, small bootstrap - numbers are noisy by design.
+strategy: random_split
+
+# Evaluator caps n_way to whatever the eval split provides (2 for test).
+n_way: 5
+k_shot: 5
+n_query: 5
+n_episodes: 50              # 600 -> 50 for speed; CIs will be wide, that's fine
+
+confidence_threshold: 0.7
+
+bootstrap_samples: 100      # 1000 -> 100
+bootstrap_ci: 0.95
+
+save_confusion_matrix: true
+save_embeddings: false      # Skip - just clutters the smoke run
+save_per_class_metrics: true
+output_dir: results/evaluation_laptop

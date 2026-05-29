@@ -1,0 +1,14 @@
+# Laptop sanity-check config for SimpleShot evaluation.
+classifier: simpleshot
+
+n_way: 4
+k_shot: 5
+n_query: 5
+n_episodes: 30    # enough to get a rough accuracy estimate
+
+use_centering: true
+
+bootstrap_ci: 0.95
+eval_split: val
+
+output_dir: results/eval_fsl

@@ -1,0 +1,39 @@
+# Laptop smoke-test training config.
+# Target: full train+val loop completes in ~5-15 minutes on CPU.
+# With class-disjoint split (50/25/25, 11 species): 6 train / 3 val / 2 test.
+# trainer.py auto-caps n_way per split, so 5 -> 5 on train, 3 on val, 2 on test.
+n_way: 5
+k_shot: 5
+n_query: 5                  # Reduced from 15 to shrink each episode
+
+episodes_per_epoch: 20      # Tiny - just enough for a few gradient updates per epoch
+n_epochs: 5                 # Smoke test, not convergence
+val_episodes: 10
+val_frequency: 1
+
+optimizer:
+  name: adamw
+  lr: 0.001                 # Slightly higher since we only train the head + few epochs
+  weight_decay: 0.01
+  momentum: 0.9
+  betas: [0.9, 0.999]
+
+scheduler:
+  name: none                # Not worth scheduling over 5 epochs
+
+resume_from: null
+
+mixed_precision: false      # AMP gives no speedup on CPU
+gradient_clip: 1.0
+label_smoothing: 0.0
+
+early_stopping:
+  enabled: false            # Always run all epochs in a smoke test
+
+checkpoint:
+  save_best: true
+  save_last: true
+  save_every_n_epochs: 0
+
+sampling:
+  balanced: true

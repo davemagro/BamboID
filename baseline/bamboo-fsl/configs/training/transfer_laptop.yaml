@@ -1,0 +1,32 @@
+# Laptop sanity-check config for backbone transfer fine-tuning.
+# freeze_backbone is set in the model config (resnet50/dino_vits) — on laptop
+# this should be overridden to true to make training feasible on CPU:
+#   python scripts/train_transfer.py --config-name=config_transfer_laptop model.freeze_backbone=true
+batch_size: 8
+n_epochs: 5
+val_frequency: 1
+
+n_way: 4
+k_shot: 5
+n_query: 5
+val_episodes: 10
+
+optimizer:
+  name: adamw
+  lr: 0.0005
+  weight_decay: 0.05
+  betas: [0.9, 0.999]
+
+scheduler:
+  name: none
+
+mixed_precision: false
+gradient_clip: 1.0
+
+early_stopping:
+  enabled: false
+
+checkpoint:
+  save_best: true
+  save_last: true
+  save_every_n_epochs: 0

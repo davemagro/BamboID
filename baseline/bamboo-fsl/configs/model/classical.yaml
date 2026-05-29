@@ -1,0 +1,12 @@
+# Model config for classical (non-episodic) training on bamboo-fsl
+# Uses the same backbone as the episodic prototypical network baseline
+# so results are directly comparable.
+backbone: resnet18
+pretrained: true
+freeze_backbone: false
+embedding_dim: 256
+use_projection_head: true
+dropout: 0.2
+
+# Number of base training classes (must match dataset.class_split train size)
+n_classes: 6

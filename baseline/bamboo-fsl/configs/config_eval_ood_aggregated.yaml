@@ -1,0 +1,59 @@
+defaults:
+  - dataset: bamboo
+  - model: dino_vits             # Phase 1 winner: DINO ViT-S/16 (frozen, off-the-shelf)
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: eval_ood_dino_lp_aggregated
+
+seed: 42
+backbone_checkpoint: null        # null => off-the-shelf pretrained DINO ViT-S/16
+
+# Aggregated-query leave-out-species OOD detection.
+#
+# Identical protocol to eval_ood.py, but the TEST side is scored on AVERAGED
+# multi-shot query groups instead of single images — mirroring deployment, where
+# the device captures several photos of one plant and averages their embeddings
+# (predict_aggregated) before deciding. Averaging suppresses per-image noise, so
+# OOD separation is expected to improve. The FIT side (linear head + Mahalanobis
+# + kNN bank) is still built from individual KNOWN fit images (gallery is
+# per-image). Held-out species still contribute ZERO samples to any fit step.
+ood:
+  n_holdout: 4                   # species held out as OOD per fold (default => 9 known / 4 OOD)
+  n_folds: 5                     # random folds; each draws a different held-out set
+  holdout_species: null          # e.g. "bolo,tinik,budha,bagacay" -> single explicit fold (overrides folds)
+  seed: 42                       # fold/draw RNG seed (independent of global cfg.seed)
+
+  id_train_frac: 0.7             # per KNOWN species: fraction used to FIT (rest = ID test pool)
+  min_images_per_known: 4        # degenerate-fold guard: KNOWN species need >= this many images
+
+  # Query aggregation (the difference vs eval_ood.py)
+  n_query: 10                    # images averaged per query group (Phase 1 canonical = 10)
+  min_image_draws: 3             # each test image appears in >= this many groups (mirrors eval_lolo)
+
+  # Species-label flags from annotated.json (mirrors eval_lolo_part_balanced.py).
+  annotated_json: results/annotated.json
+  exclude_species_flags: [possibly_wrong, definitely_wrong]
+
+  # Method hyper-parameters
+  knn_k: 5                       # kNN: distance to the k-th nearest neighbor
+  knn_metric: cosine             # cosine | euclidean (on L2-normalized embeddings)
+  energy_T: 1.0                  # Energy temperature
+  mahalanobis_eps: 1.0e-6        # diagonal jitter added before inverting the covariance
+
+  # Linear-probe head (same recipe as eval_lolo / Phase 1 canonical)
+  probe_n_steps: 100
+  probe_lr: 0.01
+  probe_weight_decay: 0.001
+
+  redraw_attempts: 50            # bounded retries when a random fold fails the guard
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

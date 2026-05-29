@@ -1,0 +1,14 @@
+# Backbone config for transfer learning with ResNet-50 (ImageNet pretrained).
+# use_projection_head=false keeps raw 2048-dim backbone features — consistent
+# with SimpleShot and Tian et al. which operate on backbone features directly.
+backbone: resnet50
+pretrained: true
+freeze_backbone: false
+use_projection_head: false
+dropout: 0.0          # no projection head, dropout not used
+
+# Number of base training classes (for the transfer linear head)
+n_classes: 6
+
+# Layer-wise LR decay (ViT only — not used for ResNet)
+layerwise_lr_decay: false

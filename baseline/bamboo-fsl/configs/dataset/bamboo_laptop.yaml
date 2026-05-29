@@ -1,0 +1,66 @@
+# Laptop smoke-test dataset config.
+# Smaller images + zero workers => fast startup on Windows CPU.
+root: data/bamboo
+species_list: null
+split_strategy: class
+
+train_split: 0.50
+val_split: 0.25
+test_split: 0.25
+
+# Optional manual class assignment (see configs/dataset/bamboo.yaml for docs).
+# Example smoke-test split that keeps the smallest classes for val/test so
+# training episodes see the species with the most images:
+# class_split:
+#   train: [bolo, bangto, green-tiring, bayug, yellow-tiring, botong]
+#   val:   [chinese-bamboo, bagacay, golden-bamboo]
+#   test:  [tinik, unknown-species-1]
+class_split:
+  train: [bolo, bangto, yellow-tiring, green-tiring, bayug, unknown-species-1]
+  val:   [chinese-bamboo, tinik, budha, bagacay]
+  test:  [botong, golden-bamboo, unknown-species-3]
+
+image_size: 128             # 128 instead of 224 for ~3x faster forward pass on CPU
+
+validation:
+  max_image_pixels: 89478485
+  min_image_size: 32
+  min_file_size_bytes: 1024
+  flag_corrupted: true
+  manifest_path: results/dataset_manifest.json
+
+# Windows + CPU: workers=0 avoids spawn overhead; pin_memory irrelevant without CUDA.
+# Also required by the in-memory cache below: workers (spawn) would pickle-duplicate
+# the cache into every process, wasting RAM. Keep at 0 while cache_in_memory is true.
+num_workers: 0
+pin_memory: false
+
+# In-memory image cache (see configs/dataset/bamboo.yaml for full notes).
+cache_in_memory: true
+cache_resize: 256
+
+known_species:
+  - bolo
+  - bangto
+  - green-tiring
+  - bayug
+  - yellow-tiring
+  - botong
+  - chinese-bamboo
+  - bagacay
+  - golden-bamboo
+  - tinik
+  - unknown-species-1
+
+species_counts:
+  bolo: 325
+  bangto: 255
+  green-tiring: 195
+  bayug: 191
+  yellow-tiring: 184
+  botong: 174
+  chinese-bamboo: 165
+  bagacay: 75
+  golden-bamboo: 74
+  tinik: 68
+  unknown-species-1: 32

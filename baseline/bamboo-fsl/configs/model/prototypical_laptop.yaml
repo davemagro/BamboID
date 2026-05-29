@@ -1,0 +1,16 @@
+# Laptop smoke-test model config.
+# MobileNetV3 is ~5x faster than ResNet18 on CPU and still ImageNet-pretrained,
+# which is enough to see whether the pipeline learns *something*.
+backbone: mobilenet_v3_large
+pretrained: true
+freeze_backbone: true       # Frozen backbone => only the projection head trains; much faster
+
+embedding_dim: 128
+use_projection_head: true
+dropout: 0.2
+
+distance_metric: euclidean
+
+learned_metric:
+  hidden_dim: 128
+  n_layers: 2

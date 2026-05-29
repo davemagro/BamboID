@@ -1,0 +1,17 @@
+# Backbone config for DINOv2 ViT-S/14 (Facebook Research).
+# Improved self-supervised pretraining over DINO v1; same 384-dim CLS token
+# output but patch size 14 instead of 16, trained with distillation.
+# use_projection_head=false uses the raw CLS token output.
+backbone: dinov2_vits14
+pretrained: true
+freeze_backbone: false
+use_projection_head: false
+dropout: 0.0
+
+# Number of base training classes (for the transfer linear head)
+n_classes: 6
+
+# Layer-wise LR decay for ViT (applied in TransferTrainer)
+layerwise_lr_decay: true
+layerwise_lr_decay_factor: 0.75
+n_layers: 12

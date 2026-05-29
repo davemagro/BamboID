@@ -1,0 +1,171 @@
+# baseline/run.sh — GPU server deployment guide
+
+End-to-end training pipeline for `baseline/bamboo-fsl/` on a rented NVIDIA RTX GPU box.
+The script downloads the dataset, sets up Python + CUDA, validates the data, and trains the baseline model.
+
+This script targets **GPU servers only**. Laptop testing uses a separate manual setup.
+
+---
+
+## Pinned versions
+
+| Component        | Version                              | Source                                       |
+| ---------------- | ------------------------------------ | -------------------------------------------- |
+| OS               | Any Linux (Ubuntu, Debian, RHEL, Rocky, Alpine, …) | Rental image                                 |
+| Python           | 3.10 – 3.13 (whatever `python3` is on the box) | Pre-installed by rental image                |
+| torch            | **2.11.0+cu128 (pinned)**            | `https://download.pytorch.org/whl/cu128`     |
+| torchvision      | **0.26.0+cu128 (pinned)**            | same as above                                |
+| CUDA runtime     | **12.8 (bundled inside the torch wheel)** | —                                            |
+| NVIDIA driver    | ≥ ~555 (required by cu128)           | Pre-installed by rental provider             |
+
+All pins live in `baseline/bamboo-fsl/requirements.txt`. `run.sh` only orchestrates.
+
+---
+
+## Before first run
+
+1. **Fill in the dataset URL** in `baseline/run.sh`:
+
+   ```bash
+   DATASET_URL="https://your-host/path/to/organized_backup.zip"
+   ```
+
+   The zip is expected to contain `organized/<location>/<species>/*.jpg`. The script extracts to `data/` and renames `organized/` → `data/bamboo/`.
+
+2. **Confirm the rental box has an NVIDIA GPU** and a driver new enough for CUDA 12.8:
+
+   ```bash
+   nvidia-smi
+   ```
+
+   Look at the driver version in the header. If it's below ~555, the CUDA sanity check will fail; either pick a different rental or downgrade the cu tag in `requirements.txt` (e.g. `cu126` index + `torch==2.11.0+cu126`).
+
+3. **Required tools on the host** — `run.sh` does **not** install anything at the system level (vast.ai hands you arbitrary Linux distros, so distro-specific package manager calls were dropped). It only verifies the following are already present and fails fast with install hints if not:
+
+   - `python3` (with version 3.10 – 3.13)
+   - `python3 -m venv` working (on Debian/Ubuntu this needs the `python3-venv` package)
+   - `wget`
+   - `unzip`
+   - `nvidia-smi` (ships with the NVIDIA driver — pick a GPU image)
+
+   On a minimal image, install whatever is missing with your distro's package manager once, then re-run. Examples:
+
+   ```bash
+   # Debian / Ubuntu
+   apt-get update && apt-get install -y python3 python3-venv wget unzip
+
+   # RHEL / Rocky / Fedora
+   dnf install -y python3 wget unzip
+
+   # Alpine
+   apk add python3 py3-venv wget unzip
+   ```
+
+   Most vast.ai PyTorch/CUDA images come with all of these preinstalled.
+
+---
+
+## Running it
+
+### Recommended — under tmux (live output, reattachable)
+
+```bash
+ssh <gpu-box>
+tmux new -s train
+bash baseline/run.sh
+# Detach without stopping: Ctrl+B, then D
+# Close SSH freely.
+# Later: ssh <gpu-box> && tmux attach -t train
+```
+
+### Alternative — self-detach via the --detach flag
+
+```bash
+ssh <gpu-box>
+bash baseline/run.sh --detach
+# Prints the PID and a log file path, then exits.
+# tail -f baseline/bamboo-fsl/logs/run-*.log    # follow progress
+# kill <PID>                                    # stop early
+```
+
+The detach mode logs to `baseline/bamboo-fsl/logs/run-<YYYYMMDD-HHMMSS>.log`.
+
+---
+
+## What the script does, step by step
+
+1. **`--detach` shortcut** — if invoked with `--detach`, re-launches itself under `nohup setsid`, prints PID and log path, exits.
+2. **Prerequisite tools** — verifies `python3`, `wget`, `unzip`, `nvidia-smi` exist; bails with install hints (apt/dnf/apk) if any are missing.
+3. **Python version** — reads `python3 -V` and accepts any of 3.10 / 3.11 / 3.12 / 3.13 (the range torch 2.11.0+cu128 publishes wheels for). Aborts otherwise.
+4. **GPU log** — runs `nvidia-smi` and logs GPU name, driver version, and VRAM.
+5. **venv** — creates `.venv/` once with `python3 -m venv` and activates it.
+6. **`pip install -r requirements.txt`** — pulls the cu128 torch wheels + the rest of the deps. Idempotent across reruns.
+7. **CUDA sanity check** — Python one-liner that verifies `torch.cuda.is_available()` is `True` and prints `torch.version.cuda`, the device name, and the device count. Aborts the script if torch can't see the GPU, before any expensive step runs.
+8. **Dataset download** — `wget`s the zip if it's not already on disk.
+9. **Extract** — unzips to `data/`, then renames `organized/` → `data/bamboo/`.
+10. **Validate** — `scripts/validate_data.py` writes `results/dataset_manifest.json`.
+11. **Train** — `scripts/train.py dataset.root=data/bamboo experiment_name=baseline`. Hydra writes checkpoints under `checkpoints/baseline/`.
+
+---
+
+## Reruns
+
+Every step in `run.sh` is idempotent:
+
+- `.venv/` is reused.
+- Dataset zip is not re-downloaded if present.
+- Extraction is skipped if `data/bamboo/` already exists.
+- Training will start fresh unless you pass a resume override (see below).
+
+So `bash baseline/run.sh` can be re-run safely after interruption — it'll fast-forward to training.
+
+---
+
+## Resuming an interrupted training run
+
+If the training process is killed (network drop, OOM, manual stop), checkpoints in `checkpoints/baseline/` let you resume without losing progress:
+
+```bash
+source baseline/bamboo-fsl/.venv/bin/activate
+cd baseline/bamboo-fsl
+python scripts/train.py \
+    dataset.root=data/bamboo \
+    experiment_name=baseline \
+    training.resume_from=checkpoints/baseline/checkpoint_last.pt
+```
+
+---
+
+## Troubleshooting
+
+**`CUDA not available to torch`**
+The cu128 wheels installed, but `torch.cuda.is_available()` returned False. Almost always a driver-too-old issue.
+- Run `nvidia-smi` and check the driver version. cu128 typically needs ≥ ~555.
+- Either rent a box with a newer driver, or pick an older CUDA tag in `requirements.txt` (`cu126`, `cu124`).
+
+**`nvidia-smi: command not found`**
+You're on a non-GPU host. This script won't help — pick a GPU rental.
+
+**`missing required tools: ...`**
+The host image lacks one of `python3`, `wget`, `unzip`, or `nvidia-smi`. Install via your distro's package manager (the script prints distro-specific examples) and re-run. The script intentionally doesn't try to install anything itself, since vast.ai images vary across distros.
+
+**`torch 2.11.0+cu128 needs Python 3.10-3.13. Found 3.X.`**
+The host's `python3` is outside the supported range for the pinned torch wheel. Install a Python in 3.10–3.13 via your distro (or use a different vast.ai image — most ML images ship 3.10 or 3.11).
+
+**`pip install` resolves `torch==2.11.0` (CPU) instead of the cu128 build**
+Check that `--extra-index-url https://download.pytorch.org/whl/cu128` is still at the top of `requirements.txt` and that the pins are `torch==2.11.0+cu128` / `torchvision==0.26.0+cu128`. The `+cu128` local-version tag is what forces the CUDA wheel.
+
+**Driver supports CUDA, but `torch.version.cuda` shows something other than `12.8`**
+Probably the cu128 wheel didn't install — pip silently fell back to PyPI. Run `pip show torch` and check `Location:` and the version (should end in `+cu128`). Re-run with `pip install --force-reinstall -r requirements.txt` if needed.
+
+---
+
+## Files this README covers
+
+- `baseline/run.sh` — the script
+- `baseline/bamboo-fsl/requirements.txt` — version pins (including cu128 torch)
+- `baseline/bamboo-fsl/scripts/validate_data.py` — dataset validation
+- `baseline/bamboo-fsl/scripts/train.py` — Hydra-based training entry point
+- `baseline/bamboo-fsl/configs/` — Hydra config tree
+- `baseline/bamboo-fsl/checkpoints/baseline/` — outputs (created during training)
+- `baseline/bamboo-fsl/logs/` — created by `--detach` mode

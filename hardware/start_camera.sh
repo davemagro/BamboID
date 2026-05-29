@@ -1,0 +1,1 @@
+DISPLAY=:0 python3 camera_app.py

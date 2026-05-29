@@ -1,0 +1,112 @@
+<View>
+
+  <!-- ═══ Image viewer ═══════════════════════════════════════════════════════ -->
+  <Image name="image" value="$image" zoom="true" zoomControl="true"/>
+
+  <!-- ═══ Metadata panel ═══════════════════════════════════════════════════ -->
+  <View style="background:#f8f9fa; border:1px solid #dee2e6; border-radius:6px;
+               padding:8px 12px; margin:6px 0 10px 0; font-size:12px;">
+
+    <View style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:4px;">
+      <Header value="📍 $location"/>
+      <Header value="🌿 $species"/>
+      <Header value="🗂 $filename"/>
+    </View>
+
+    <View style="display:flex; gap:24px; flex-wrap:wrap; margin-top:4px;
+                 padding-top:4px; border-top:1px solid #dee2e6;">
+      <Header value="📅 $capture_datetime"/>
+      <Header value="⏱ source: $capture_source"/>
+    </View>
+
+    <View style="display:flex; gap:24px; flex-wrap:wrap; margin-top:4px;
+                 padding-top:4px; border-top:1px solid #dee2e6; color:#6c757d;">
+      <Header value="Pre-filled → camera: $camera_prefill"/>
+      <Header value="time_of_day: $tod_prefill"/>
+      <Header value="weather: $weather_prefill"/>
+    </View>
+
+  </View>
+
+  <!-- ═══ RPi timestamp warning ════════════════════════════════════════════ -->
+  <!-- Shown only when camera = rpicam_3 is selected -->
+  <View visibleWhen="choice-selected"
+        whenTagName="camera"
+        whenChoiceValue="rpicam_3"
+        style="background:#fff3cd; border:1px solid #ffc107;
+               border-radius:4px; padding:8px; margin-bottom:10px;">
+    <Header value="⚠️  RPi Camera — no real-time clock.
+Pre-filled time_of_day may be inaccurate.
+Please verify from image: brightness, shadow direction, sky colour."/>
+  </View>
+
+  <!-- ═══ Camera ════════════════════════════════════════════════════════════ -->
+  <Header value="Camera"/>
+  <Choices name="camera" toName="image" choice="single"
+           required="true" showInline="true">
+    <Choice value="rpicam_3"      style="background:#ffcccc"/>
+    <Choice value="iphone_12"/>
+    <Choice value="redminote_13"/>
+    <Choice value="galaxy_a05s"/>
+  </Choices>
+
+  <!-- ═══ Primary plant part ════════════════════════════════════════════════ -->
+  <Header value="Primary Plant Part  (what fills most of the frame)"/>
+  <Choices name="primary_part" toName="image" choice="single"
+           required="true" showInline="true">
+    <Choice value="leaf"/>
+    <Choice value="node"/>
+    <Choice value="internode_cluster"/>
+    <Choice value="whole"/>
+  </Choices>
+
+  <!-- ═══ Weather ═══════════════════════════════════════════════════════════ -->
+  <Header value="Weather  (what the sky looks like)"/>
+  <Choices name="weather" toName="image" choice="single"
+           required="true" showInline="true">
+    <Choice value="sunny"/>
+    <Choice value="partly_cloudy"/>
+    <Choice value="overcast"/>
+    <Choice value="rainy"/>
+    <Choice value="unclear"  style="background:#eeeeee"/>
+  </Choices>
+
+  <!-- ═══ Environment ═══════════════════════════════════════════════════════ -->
+  <Header value="Environment  (where the plant is situated)"/>
+  <Choices name="environment" toName="image" choice="single"
+           required="true" showInline="true">
+    <Choice value="shaded"   hint="Dense canopy / heavy shadow overhead"/>
+    <Choice value="partial"  hint="Forest edge / dappled light"/>
+    <Choice value="open"     hint="Full sky visible, no overhead obstruction"/>
+    <Choice value="unclear"  style="background:#eeeeee"/>
+  </Choices>
+
+  <!-- ═══ Time of day ════════════════════════════════════════════════════════ -->
+  <Header value="Time of Day  (morning 5–10h · midday 10–14h · afternoon 14–18h · evening 18h+)"/>
+  <Choices name="time_of_day" toName="image" choice="single"
+           required="true" showInline="true">
+    <Choice value="morning"/>
+    <Choice value="midday"/>
+    <Choice value="afternoon"/>
+    <Choice value="evening"/>
+  </Choices>
+
+  <!-- ═══ Species review flag ══════════════════════════════════════════════ -->
+  <!-- Use this if the image appears to belong to a different species than
+       the folder it came from. Flag it here, finish the other tags normally,
+       and fix the folder + re-label after annotation is complete. -->
+  <View style="margin-top:16px; border-top:2px solid #dee2e6; padding-top:10px;">
+    <Header value="⚑  Species Review  (skip entirely if species is correct)"/>
+    <Choices name="species_flag" toName="image" choice="single"
+             required="false" showInline="true">
+      <Choice value="correct"            style="background:#d4edda"/>
+      <Choice value="possibly_wrong"     style="background:#fff3cd"/>
+      <Choice value="definitely_wrong"   style="background:#f8d7da"/>
+    </Choices>
+    <Header value="If flagged — what species do you think this actually is?"/>
+    <TextArea name="correct_species" toName="image"
+              placeholder="e.g. bayug, bolo, golden-bamboo ..."
+              maxSubmissions="1" editable="true" required="false"/>
+  </View>
+
+</View>

@@ -1,0 +1,21 @@
+# Evaluation configuration
+strategy: random_split       # random_split | lolo | camera_stratified | composition_stratified
+
+# Episode parameters for evaluation
+n_way: 5
+k_shot: 5
+n_query: 15
+n_episodes: 600
+
+# OOD rejection
+confidence_threshold: 0.7   # Reject predictions below this softmax confidence
+
+# Bootstrap CI
+bootstrap_samples: 1000
+bootstrap_ci: 0.95          # Confidence interval level
+
+# Output options
+save_confusion_matrix: true
+save_embeddings: true
+save_per_class_metrics: true
+output_dir: results/evaluation

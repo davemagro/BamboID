@@ -1,0 +1,57 @@
+defaults:
+  - dataset: bamboo
+  - model: dino_vits             # Phase 1 winner: DINO ViT-S/16
+  - evaluation: linear_probe     # Phase 1 winner: LinearProbe
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: eval_stratified_tod_midday
+
+seed: 42
+backbone_checkpoint: null
+
+# ── Stratified condition robustness ──────────────────────────────────────────
+# Build the class gallery from images captured under ONE condition value, then
+# evaluate query images split into subgroups by their own condition value. This
+# yields an in-condition vs cross-condition accuracy delta from a single gallery
+# (mirrors the LOLO methodology with a capture-condition tag replacing location).
+#
+#   condition_field   — annotation tag to stratify on: time_of_day | weather |
+#                       environment | primary_part
+#   gallery_condition — value(s) used to build the gallery. May be a single
+#                       string ("midday") or a list (["midday","afternoon"] for
+#                       a mixed-condition baseline gallery).
+#   The query subgroups are auto-discovered from the remaining condition values
+#   present in the data; each query image is scored within its own subgroup.
+stratified:
+  condition_field: time_of_day
+  gallery_condition: midday
+
+  # Annotation export holding the per-image condition tags. Joined to dataset
+  # samples by filename (basename of the image path).
+  annotations_path: ${hydra:runtime.cwd}/results/annotated.json
+
+  # Condition values to drop entirely (treated as "no tag") from both gallery
+  # and query — ambiguous / unlabelled captures.
+  exclude_values: ["unclear", "—", "null", ""]
+
+  # A query subgroup is only reported in the "paired" apples-to-apples summary
+  # if the species has at least this many query images in BOTH the gallery
+  # condition and that subgroup. Below this it is still scored but flagged as
+  # under-powered.
+  paired_min_images: 15
+
+  k_shot: 10                                 # gallery images per species (Phase 1 canonical)
+  gallery_seeds: [42, 123, 456, 789, 1337]   # multiple gallery draws; averaged
+  n_query: 5                                 # query group size (aggregated prediction)
+  min_image_draws: 3                         # each query image appears in >= this many groups
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

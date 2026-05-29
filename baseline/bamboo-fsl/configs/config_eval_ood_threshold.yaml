@@ -1,0 +1,83 @@
+defaults:
+  - dataset: bamboo
+  - model: dino_vits             # Phase 1 winner: DINO ViT-S/16 (frozen, off-the-shelf)
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: eval_ood_threshold
+
+seed: 42
+backbone_checkpoint: null        # null => off-the-shelf pretrained DINO ViT-S/16
+
+# Rejection-threshold calibration & stability study (FSOSR deployment gate).
+#
+# Phase 1 already picked the OOD *method* (MSP / Energy on aggregated queries,
+# ~0.97 AUROC). What's left before a deployable reject gate is the DECISION RULE:
+# the scalar threshold tau, and whether it can be fixed once (static) or must be
+# recomputed as the registered-species set grows (dynamic).
+#
+# Calibration principle (no OOD leakage): in the field there are no labelled
+# "unregistered species" to tune against, so tau is set purely from KNOWN ID
+# scores as a quantile -> tau = quantile(cal_ID_scores, 1 - budget). This accepts
+# (1 - budget) of known plants by construction (a controlled FALSE-REJECT budget);
+# the OOD recall that results is then *measured*, not chosen (conformal framing,
+# Angelopoulos & Bates 2021).
+#
+# Three-way per-KNOWN-species split (held-out OOD species contribute ZERO to
+# fit AND calibrate):
+#   fit  -> train the LP head + Mahalanobis/kNN stats (per-image gallery)
+#   cal  -> set tau (aggregated ID query groups)
+#   test -> report realized FRR + OOD recall (aggregated)
+# All test/cal scoring is on AGGREGATED multi-shot query groups (deployment path).
+ood:
+  # ── Fold protocol (Study 1 runs at this n_holdout) ──────────────────────
+  n_holdout: 4                   # species held out as OOD per fold (=> 9 known / 4 OOD)
+  n_folds: 5                     # random folds; each draws a different held-out set
+  holdout_species: null          # "a,b,c" -> single explicit fold (overrides folds)
+  seed: 42                       # fold/draw RNG seed (independent of global cfg.seed)
+  min_images_per_known: 6        # guard: KNOWN species need >= this many imgs (3-way split)
+  redraw_attempts: 50            # bounded retries when a random fold fails the guard
+
+  # ── Three-way split fractions (per KNOWN species) ───────────────────────
+  fit_frac: 0.5                  # train LP head + Maha/kNN stats
+  cal_frac: 0.3                  # set tau (remainder => test)
+
+  # ── Query aggregation (deployment path) ─────────────────────────────────
+  n_query: 10                    # images averaged per query group (Phase 1 canonical)
+  min_image_draws: 3             # each image appears in >= this many groups
+
+  # ── False-reject budget sweep (the requested sweep) ─────────────────────
+  # tau is calibrated to reject this fraction of KNOWN plants; OOD recall falls out.
+  budgets: [0.01, 0.02, 0.05, 0.10, 0.15, 0.20]
+  ref_budget: 0.05               # budget used for per-species recall + the n_known sweep
+
+  # ── Study 2: threshold stability vs registered-species count ────────────
+  # Sweep n_holdout (=> n_known varies) and record the calibrated tau per method.
+  # Logit-based scores (MSP/Energy) are expected to DRIFT with n_known; feature-
+  # based scores (kNN/Mahalanobis) are expected flat. Empty list => skip Study 2.
+  n_known_sweep_holdouts: [1, 2, 4, 6, 8, 10]
+
+  # ── Species-label flags from annotated.json ─────────────────────────────
+  annotated_json: results/annotated.json
+  exclude_species_flags: [possibly_wrong, definitely_wrong]
+
+  # ── Method hyper-parameters ─────────────────────────────────────────────
+  knn_k: 5                       # kNN: distance to the k-th nearest neighbor
+  knn_metric: cosine             # cosine | euclidean (on L2-normalized embeddings)
+  energy_T: 1.0                  # Energy temperature
+  mahalanobis_eps: 1.0e-6        # diagonal jitter before inverting the covariance
+
+  # ── Linear-probe head (Phase 1 canonical recipe) ────────────────────────
+  probe_n_steps: 100
+  probe_lr: 0.01
+  probe_weight_decay: 0.001
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

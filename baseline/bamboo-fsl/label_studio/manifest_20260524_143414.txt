@@ -1,0 +1,38 @@
+Label Studio Task Generation Manifest
+======================================
+Generated         : 2026-05-24T14:34:16.284886
+Script            : generate_labelstudio_tasks.py
+Dataset version   : organized_2112img_37loc_13species
+
+Dataset
+-------
+Root              : C:\Users\user\Desktop\data\organized
+Total images      :  2112  (expected 2112)
+Locations         :    37  (expected 37)
+Species           :    13
+Fingerprint       : ab3b69a00a69953c  (SHA-256 of sorted relative paths, first 16 hex)
+
+Pre-filled fields
+-----------------
+camera            : 2112/2112 images  (EXIF model / no-EXIF=RPi)
+weather (rainy)   : 100/2112 images  (folder name contains 'rain')
+time_of_day       : 2112/2112 images  (filename timestamp)
+
+Camera distribution
+-------------------
+  iphone_12                     943 images
+  rpicam_3                      639 images
+  redminote_13                  465 images
+  galaxy_a05s                    65 images
+
+Still needs manual labeling per image
+--------------------------------------
+  primary_part    : all 2112 images
+  environment     : all 2112 images
+  weather         : 2012 images  (non-rain locations)
+  time_of_day     : verify all — RPi timestamps unreliable (no RTC)
+
+Output files
+------------
+  C:\Users\user\Desktop\School\4TH YEAR - 1ST SEM\RESEARCH\research_ai\baseline\bamboo-fsl\label_studio\tasks_20260524_143414.json
+  C:\Users\user\Desktop\School\4TH YEAR - 1ST SEM\RESEARCH\research_ai\baseline\bamboo-fsl\label_studio\config.xml

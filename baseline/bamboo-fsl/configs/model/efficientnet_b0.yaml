@@ -1,0 +1,14 @@
+# Backbone config for EfficientNet-B0 (ImageNet pretrained, torchvision).
+# use_projection_head=false keeps raw 1280-dim features from the avg-pooled
+# feature map — consistent with SimpleShot and linear probe evaluation.
+backbone: efficientnet_b0
+pretrained: true
+freeze_backbone: false
+use_projection_head: false
+dropout: 0.0
+
+# Number of base training classes (for the transfer linear head)
+n_classes: 6
+
+# Layer-wise LR decay (ViT only — not used for CNNs)
+layerwise_lr_decay: false

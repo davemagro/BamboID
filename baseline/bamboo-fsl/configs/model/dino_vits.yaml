@@ -1,0 +1,17 @@
+# Backbone config for transfer learning with DINO ViT-S/16.
+# use_projection_head=false uses the raw 384-dim CLS token output.
+# Layer-wise LR decay is enabled to avoid destroying the pretrained
+# self-supervised representations (lower LR for earlier ViT blocks).
+backbone: dino_vits16
+pretrained: true
+freeze_backbone: false
+use_projection_head: false
+dropout: 0.0
+
+# Number of base training classes (for the transfer linear head)
+n_classes: 6
+
+# Layer-wise LR decay for ViT (applied in TransferTrainer)
+layerwise_lr_decay: true
+layerwise_lr_decay_factor: 0.75   # lr per block = base_lr * factor^(depth_from_top)
+n_layers: 12                       # ViT-S/16 has 12 transformer blocks

@@ -1,0 +1,90 @@
+defaults:
+  - dataset: bamboo
+  - model: dino_vits             # Phase 1 winner: DINO ViT-S/16
+  - evaluation: linear_probe     # Phase 1 winner: LinearProbe
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: eval_lolo_dino_lp_10shot_q5_multiseed
+
+seed: 42
+backbone_checkpoint: null
+
+# LOLO-specific settings (separate from episodic evaluation.k_shot)
+lolo:
+  k_shot: 10                          # gallery images per species per fold (Phase 1 canonical)
+  gallery_seed: 42                    # RNG seed for gallery sampling (used if gallery_seeds not set)
+  gallery_seeds: [42, 123, 456, 789, 1337]  # multiple draws per fold; averaged in results
+  n_query: 5                          # query group size
+  min_image_draws: 3                  # each query image must appear in at least this many groups
+
+  # Camera classification for fold stratification.
+  # Locations whose name starts with any of these prefixes are tagged "rpi";
+  # all others are tagged "phone".  Used only for output annotation — does not
+  # change which folds are run or how accuracy is computed.
+  rpi_location_prefixes:
+    - "ua-"
+    - "nagdayao-"
+    - "calog-road-side"
+    - "millamena"
+
+# Camera-simulation profiles for query-side robustness evaluation.
+# Gallery always uses clean images; queries are re-extracted once per profile.
+# Each profile simulates the photometric characteristics of an unseen camera.
+# "clean" is always the baseline and requires no augmentation parameters.
+#
+# NOTE: limited to 2 profiles for now (clean + low_quality) to keep runtime
+# down. The other 8 profiles below are commented out — uncomment any to add it
+# back to the run. (Each extra profile = one more full query feature-extraction
+# pass.)
+camera_profiles:
+  - name: clean
+
+  - name: low_quality               # combined: blur + noise + low contrast (worst-case sensor)
+    blur_sigma: 1.00
+    noise_std: 0.05
+    contrast: -0.10
+
+  # --- Disabled for now (uncomment to re-enable) ---
+  # - name: warm_white_balance        # warm-tinted sensor (yellower, more saturated)
+  #   hue: 0.05
+  #   saturation: 0.30
+  #   brightness: 0.10
+  #
+  # - name: cool_white_balance        # cool-tinted sensor (bluer, less saturated)
+  #   hue: -0.05
+  #   saturation: -0.20
+  #   brightness: -0.05
+  #
+  # - name: low_light                 # underexposed / high-ISO shot
+  #   brightness: -0.40
+  #   contrast: -0.10
+  #   blur_sigma: 0.5
+  #   noise_std: 0.05
+  #
+  # - name: overexposed               # blown-out highlights
+  #   brightness: 0.50
+  #   contrast: -0.20
+  #
+  # - name: noisy_sensor              # high sensor noise (low-quality camera)
+  #   noise_std: 0.08
+  #
+  # - name: soft_lens                 # out-of-focus / low sharpness lens
+  #   blur_sigma: 1.50
+  #
+  # - name: desaturated               # washed-out / low-saturation sensor
+  #   saturation: -0.50
+  #   contrast: -0.10
+  #
+  # - name: low_dynamic_range         # compressed tonal range (highlights clipped, shadows lifted)
+  #   contrast: -0.40
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

@@ -1,0 +1,22 @@
+defaults:
+  - dataset: bamboo
+  - model: prototypical
+  - training: default
+  - evaluation: default
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: baseline
+seed: 42
+
+# Resolved at runtime via Hydra
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+checkpoint_dir: ${hydra:runtime.cwd}/checkpoints/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

@@ -1,0 +1,33 @@
+# Laptop sanity-check config for classical training.
+# Goal: see loss drop and accuracy rise within ~5-10 minutes on CPU.
+# NOT for reporting results — use training/classical.yaml on the server.
+batch_size: 16
+n_epochs: 10
+val_frequency: 1
+
+n_way: 4
+k_shot: 5
+n_query: 5        # reduced from 15 to speed up val episodes
+val_episodes: 15
+
+optimizer:
+  name: adamw
+  lr: 0.001
+  weight_decay: 0.01
+  betas: [0.9, 0.999]
+
+scheduler:
+  name: none      # not worth scheduling over 10 epochs
+
+mixed_precision: false
+gradient_clip: 1.0
+
+early_stopping:
+  enabled: false  # always run all epochs on laptop
+
+checkpoint:
+  save_best: true
+  save_last: true
+  save_every_n_epochs: 0
+
+resume_from: null

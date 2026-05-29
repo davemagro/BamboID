@@ -1,0 +1,59 @@
+# Episodic training configuration
+# With class-disjoint split (50/25/25, 11 species): 6 train / 3 val / 2 test classes.
+# n_way is auto-capped per split; set to 2 to match the smallest split (test).
+# On the remote server with more classes, raise this to 5.
+n_way: 5                    # Number of classes per episode
+k_shot: 5                   # Support images per class
+n_query: 15                 # Query images per class per episode
+
+episodes_per_epoch: 150      # Episodes per training epoch (reduce for faster iteration)
+n_epochs: 150                # Total training epochs
+val_episodes: 50            # Episodes per validation run
+val_frequency: 1            # Validate every N epochs
+
+# Optimizer
+optimizer:
+  name: adamw                # adam | sgd | adamw
+  lr: 0.0005
+  weight_decay: 0.01
+  momentum: 0.9             # SGD only
+  betas: [0.9, 0.999]       # Adam only
+
+# Learning rate scheduler
+# scheduler:
+#   name: step                # step | cosine | plateau | none
+#   step_size: 20             # StepLR: decay every N epochs
+#   gamma: 0.5                # StepLR: multiplicative factor
+#   T_max: 100                # CosineAnnealingLR: max iterations
+#   patience: 10              # ReduceLROnPlateau: patience epochs
+#   factor: 0.5               # ReduceLROnPlateau: reduction factor
+#   min_lr: 0.000001          # Floor for all schedulers
+scheduler:
+  name: cosine
+  T_max: 150
+  min_lr: 0.000001
+
+# Resume from checkpoint (null = start fresh)
+resume_from: null
+
+# Training features
+mixed_precision: false      # Enable AMP (fp16)
+gradient_clip: 1.0          # Max gradient norm; null to disable
+label_smoothing: 0.0        # Label smoothing for cross-entropy
+
+# Early stopping
+early_stopping:
+  enabled: true
+  patience: 30              # Epochs without val improvement before stop
+  min_delta: 0.001          # Minimum improvement threshold
+  monitor: val_accuracy     # Metric to monitor
+
+# Checkpointing
+checkpoint:
+  save_best: true           # Save best-val-accuracy checkpoint
+  save_last: true           # Overwrite last checkpoint each epoch
+  save_every_n_epochs: 10   # Additional periodic saves; 0 to disable
+
+# Class imbalance handling
+sampling:
+  balanced: true            # True = uniform class sampling; False = proportional

@@ -1,0 +1,15 @@
+# Backbone config for MobileNet-V3-Large (ImageNet pretrained, torchvision).
+# use_projection_head=false keeps raw 960-dim features from the avg-pooled
+# feature map (pre-classifier). Architecturally optimized for edge deployment
+# (RPi 5 target), so latency is the primary comparison axis for this backbone.
+backbone: mobilenet_v3_large
+pretrained: true
+freeze_backbone: false
+use_projection_head: false
+dropout: 0.0
+
+# Number of base training classes (for the transfer linear head)
+n_classes: 6
+
+# Layer-wise LR decay (ViT only — not used for CNNs)
+layerwise_lr_decay: false

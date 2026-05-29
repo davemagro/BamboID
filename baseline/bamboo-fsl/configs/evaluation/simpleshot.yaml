@@ -1,0 +1,26 @@
+# Evaluation config for SimpleShot nearest-neighbor classifier.
+classifier: simpleshot
+
+# Episode parameters
+n_way: 4       # auto-capped to number of novel classes
+k_shot: 5
+n_query: 15
+n_episodes: 600
+
+# Feature centering: subtract mean of all base-class training embeddings
+# Set to false to skip centering (ablation)
+use_centering: true
+
+# Query aggregation: average n_query embeddings per class before classifying.
+# When true, gives one prediction per class group instead of per image.
+# Mirrors the deployment scenario where a user presents a batch of photos
+# of the same species. Requires predict_aggregated() on the classifier.
+aggregate_query: false
+
+# Bootstrap CI
+bootstrap_ci: 0.95
+
+# Which split to evaluate on
+eval_split: val    # val | test
+
+output_dir: results/eval_fsl

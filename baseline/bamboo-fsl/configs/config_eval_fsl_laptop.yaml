@@ -1,0 +1,43 @@
+# Laptop sanity-check entry point for FSL evaluation.
+#
+# Usage (ResNet-50 off-the-shelf + SimpleShot):
+#   python scripts/eval_fsl.py --config-name=config_eval_fsl_laptop \
+#       dataset.root=/path/to/your/data/bamboo
+#
+# Usage (ResNet-50 off-the-shelf + LinearProbe):
+#   python scripts/eval_fsl.py --config-name=config_eval_fsl_laptop \
+#       evaluation=linear_probe_laptop experiment_name=laptop_eval_r50_lp \
+#       dataset.root=/path/to/your/data/bamboo
+#
+# Usage (DINO off-the-shelf + SimpleShot — requires internet):
+#   python scripts/eval_fsl.py --config-name=config_eval_fsl_laptop \
+#       model=dino_vits experiment_name=laptop_eval_dino_ss \
+#       dataset.root=/path/to/your/data/bamboo
+#
+# Usage (fine-tuned backbone from laptop transfer run):
+#   python scripts/eval_fsl.py --config-name=config_eval_fsl_laptop \
+#       backbone_checkpoint=checkpoints/laptop_transfer_resnet50/backbone_best.pt \
+#       experiment_name=laptop_eval_r50_ft_ss \
+#       dataset.root=/path/to/your/data/bamboo
+defaults:
+  - dataset: bamboo_laptop
+  - model: resnet50
+  - evaluation: simpleshot_laptop
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: laptop_eval_r50_ss
+
+seed: 42
+
+backbone_checkpoint: null
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

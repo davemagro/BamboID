@@ -1,0 +1,37 @@
+# Laptop sanity-check entry point for classical training.
+#
+# Usage:
+#   python scripts/train_classical.py --config-name=config_classical_laptop
+#
+# Set your local dataset path:
+#   python scripts/train_classical.py --config-name=config_classical_laptop \
+#       dataset.root=/path/to/your/data/bamboo
+#
+# Uses image_size=128 and freeze_backbone=true for speed on CPU.
+# Expect: loss drops, val accuracy rises within 10 epochs (~5-10 min on CPU).
+defaults:
+  - dataset: bamboo_laptop
+  - model: classical
+  - training: classical_laptop
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: laptop_classical
+
+seed: 42
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+checkpoint_dir: ${hydra:runtime.cwd}/checkpoints/${experiment_name}
+
+# Freeze the backbone so only the projection head + classifier train on CPU.
+# Comment this out on the server (server config trains the full model).
+model:
+  freeze_backbone: true
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

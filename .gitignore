@@ -1,0 +1,62 @@
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Test/cache
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Claude Code personal config (memory, settings)
+.claude/
+
+# Dataset artifacts (images, label studio exports, large data)
+data/
+label-studio/
+
+# Generated HTML visualizations
+*.html
+
+# Logs and runtime output
+run_log.txt
+logs/
+*.log
+
+# Model weights (2GB+) — use Git LFS or DVC if needed
+checkpoints/
+*.pt
+*.pth
+*.onnx
+
+# Transfer archives
+baseline/transfer.zip
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Hydra outputs
+outputs/
+multirun/
+
+# Environment files
+.env
+*.env
