@@ -28,6 +28,26 @@ class_split:
 
 image_size: 224             # Resize shorter edge; then center-crop to this
 
+# Per-cell (species x location) exclusion — dataset level.
+# Each listed cell is dropped ENTIRELY at dataset load (before any cache builds):
+# its images never appear as gallery OR query, in any script that builds the
+# dataset from this config. Use this for genuine data problems you don't want to
+# touch annotated.json for — e.g. a mislabelled cell. `species` and `location`
+# must match the on-disk folder names exactly; an entry that matches nothing logs
+# a warning (so typos are caught). Leave empty ([]) for the full grid.
+# NOTE: this is a full drop only. For gallery-only / query-only role exclusion in
+# the plain LOLO eval, use eval_lolo.py's richer `lolo.exclude_cells` instead.
+exclude_cells: 
+# Example (the suspected juvenile-unknown-1 mislabel):
+#   exclude_cells:
+    - {species: chinese-bamboo, location: ua-bamboo-center}
+    
+    # - {species: green-tiring, location: bontol-taramnan}
+    # - {species: bangto, location: assorted-quickshared-sanrem}
+    # - {species: yellow-tiring, location: ua-center-gate-rain}
+    # - {species: bolo, location: maasin-likod-balay-sapa-lovely}
+    # - {species: tinik, location: esperanza-1}
+
 # Dataset validation settings
 validation:
   max_image_pixels: 89478485   # PIL DecompressionBomb threshold

@@ -1,0 +1,14 @@
+# Backbone config for DINOv3 ViT-S+/16 (Facebook Research).
+# 384-dim CLS token, patch size 16, 4 register tokens.
+# Loaded from facebook/dinov3-vits16-pretrain-lvd1689m via HuggingFace.
+backbone: dinov3_vits16
+pretrained: true
+freeze_backbone: false
+use_projection_head: false
+dropout: 0.0
+
+n_classes: 6
+
+layerwise_lr_decay: true
+layerwise_lr_decay_factor: 0.75
+n_layers: 12

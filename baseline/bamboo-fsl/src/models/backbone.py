@@ -27,8 +27,23 @@ _BACKBONE_FEATURE_DIMS: Dict[str, int] = {
     "mobilenet_v3_large": 960,
     "efficientnet_b0": 1280,
     "dino_vits16": 384,
+    "dino_vitb16": 768,
     "dinov2_vits14": 384,
+    "dinov3_vitb16": 768,
+    "dinov3_vits16": 384,
 }
+
+
+class _HFViTWrapper(nn.Module):
+    """Thin wrapper that makes a HuggingFace ViT model accept a plain image
+    tensor (B, C, H, W) and return the 768-dim CLS token directly."""
+
+    def __init__(self, hf_model: nn.Module) -> None:
+        super().__init__()
+        self.model = hf_model
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.model(pixel_values=x).last_hidden_state[:, 0]
 
 
 def build_backbone(name: str, pretrained: bool = True) -> tuple[nn.Module, int]:
@@ -80,6 +95,16 @@ def build_backbone(name: str, pretrained: bool = True) -> tuple[nn.Module, int]:
             verbose=False,
         )
         feat_dim = 384
+    elif name == "dino_vitb16":
+        # DINO v1 ViT-B/16 (Facebook Research). Base variant of the DINO family;
+        # 768-dim CLS token, patch size 16 — twice the capacity of ViT-S/16.
+        model = torch.hub.load(
+            "facebookresearch/dino:main",
+            "dino_vitb16",
+            pretrained=pretrained,
+            verbose=False,
+        )
+        feat_dim = 768
     elif name == "dinov2_vits14":
         # DINOv2 ViT-S/14 (Facebook Research). Stronger self-supervised features
         # than DINO v1; same 384-dim CLS token output, patch size 14 instead of 16.
@@ -89,6 +114,33 @@ def build_backbone(name: str, pretrained: bool = True) -> tuple[nn.Module, int]:
             pretrained=pretrained,
             verbose=False,
         )
+        feat_dim = 384
+    elif name == "dinov3_vitb16":
+        # DINOv3 ViT-B/16 (Facebook Research). 768-dim CLS token, patch size 16,
+        # 4 register tokens. Loaded from HuggingFace; pixel_values accepts standard
+        # ImageNet-normalized tensors (same stats as the rest of this pipeline).
+        from transformers import AutoModel  # type: ignore[import]
+
+        hf_model = AutoModel.from_pretrained(
+            "facebook/dinov3-vitb16-pretrain-lvd1689m"
+        )
+        if not pretrained:
+            hf_model.init_weights()
+
+        model = _HFViTWrapper(hf_model)
+        feat_dim = 768
+    elif name == "dinov3_vits16":
+        # DINOv3 ViT-S+/16 (Facebook Research). 384-dim CLS token, patch size 16,
+        # 4 register tokens. Small variant of the DINOv3 family.
+        from transformers import AutoModel  # type: ignore[import]
+
+        hf_model = AutoModel.from_pretrained(
+            "facebook/dinov3-vits16-pretrain-lvd1689m"
+        )
+        if not pretrained:
+            hf_model.init_weights()
+
+        model = _HFViTWrapper(hf_model)
         feat_dim = 384
     else:
         supported = sorted(_BACKBONE_FEATURE_DIMS)

@@ -208,6 +208,66 @@ def _load_annotations(
 
 
 # ---------------------------------------------------------------------------
+# Per-cell (species x location) exclusion (identical to eval_lolo.py)
+# ---------------------------------------------------------------------------
+
+_VALID_CELL_MODES = ("both", "gallery", "query")
+
+
+def _parse_exclude_cells(cfg: DictConfig) -> List[Dict[str, str]]:
+    """Normalise ``lolo.exclude_cells`` into a list of {species, location, mode}.
+
+    Each config entry needs a ``species`` and ``location`` (matched against the
+    on-disk folder names exactly). ``mode`` is optional, defaulting to ``both``:
+      both    - drop the cell's images from the dataset entirely: never enters
+                the gallery pool AND never scored as a query.
+      gallery - keep the images as query candidates, but never sample them into
+                the gallery / prototype (this also removes them from the
+                random-k baseline, which draws from the same part-labelled pool).
+      query   - keep the images as gallery candidates, but never score them as a
+                query when their location is held out.
+    The species still appears at its OTHER locations regardless of mode.
+    """
+    raw = cfg.lolo.get("exclude_cells", None)
+    if not raw:
+        return []
+    cells: List[Dict[str, str]] = []
+    for i, entry in enumerate(raw):
+        d = dict(entry)
+        species  = d.get("species")
+        location = d.get("location")
+        mode     = str(d.get("mode", "both")).lower()
+        if not species or not location:
+            raise ValueError(
+                f"lolo.exclude_cells[{i}] = {dict(entry)} is missing 'species' or "
+                "'location'."
+            )
+        if mode not in _VALID_CELL_MODES:
+            raise ValueError(
+                f"lolo.exclude_cells[{i}] has mode='{mode}'; must be one of "
+                f"{_VALID_CELL_MODES}."
+            )
+        cells.append({"species": str(species), "location": str(location), "mode": mode})
+    return cells
+
+
+def _cell_keys_by_mode(cells: List[Dict[str, str]]) -> Tuple[set, set, set]:
+    """Split parsed cells into (both, gallery, query) sets of (location, species)."""
+    both_cells:    set = set()
+    gallery_cells: set = set()
+    query_cells:   set = set()
+    for c in cells:
+        key = (c["location"], c["species"])
+        if c["mode"] == "both":
+            both_cells.add(key)
+        elif c["mode"] == "gallery":
+            gallery_cells.add(key)
+        else:
+            query_cells.add(key)
+    return both_cells, gallery_cells, query_cells
+
+
+# ---------------------------------------------------------------------------
 # Backbone loading (identical to eval_lolo.py)
 # ---------------------------------------------------------------------------
 
@@ -482,6 +542,7 @@ def _run_fold(
     n_correct_total = 0
     n_groups_total  = 0
     per_species: Dict[str, Dict] = {}
+    fold_cm = np.zeros((n_classes, n_classes), dtype=float)  # rows=true, cols=pred
 
     for cls_i, cls_name in enumerate(class_names):
         sp_query = [i for i in query_idxs if sample_labels[i] == cls_i]
@@ -492,10 +553,11 @@ def _run_fold(
             continue
 
         groups       = query_groups_by_cls[cls_i]
-        n_correct_sp = sum(
-            int(_predict_group(g, all_emb, classifier_type, prototypes, head, device) == cls_i)
-            for g in groups
-        )
+        n_correct_sp = 0
+        for g in groups:
+            pred = _predict_group(g, all_emb, classifier_type, prototypes, head, device)
+            n_correct_sp += int(pred == cls_i)
+            fold_cm[cls_i, pred] += 1
         n_groups = len(groups)
         per_species[cls_name] = {
             "n_images":  len(sp_query),
@@ -511,6 +573,7 @@ def _run_fold(
         "n_correct":   n_correct_total,
         "n_groups":    n_groups_total,
         "per_species": per_species,
+        "confusion_matrix": fold_cm,  # numpy; summed across seeds in _avg_seed_results
     }
 
 
@@ -578,6 +641,21 @@ def main(cfg: DictConfig) -> None:
         f"excluding {len(flagged_keys)} image(s) flagged {sorted(exclude_flags)}."
     )
 
+    # ── Per-cell (species x location) exclusion ──────────────────────────
+    # mode=both cells are dropped from the dataset alongside the flagged images
+    # (below). mode=gallery cells stay in the dataset but are removed from the
+    # part-indexed gallery pool; mode=query cells stay but are filtered out of
+    # the held-out query set. Both are resolved to sample-index sets after the
+    # dataset restriction, once indices are final.
+    exclude_cells = _parse_exclude_cells(cfg)
+    both_cells, gallery_cells, query_cells = _cell_keys_by_mode(exclude_cells)
+    if exclude_cells:
+        logger.info(
+            f"Per-cell exclusions ({len(exclude_cells)}): "
+            f"{len(both_cells)} drop(both), {len(gallery_cells)} gallery-only, "
+            f"{len(query_cells)} query-only."
+        )
+
     # ── Dataset ──────────────────────────────────────────────────────────
     manifest    = cfg.dataset.validation.get("manifest_path", None)
     class_split = {k: list(v) for k, v in cfg.dataset.class_split.items()}
@@ -591,27 +669,52 @@ def main(cfg: DictConfig) -> None:
         cache_resize=cfg.dataset.get("cache_resize", 256),
         num_workers=cfg.dataset.get("num_workers", 0),
         precomputed_cache=cfg.dataset.get("precomputed_cache", None),
+        exclude_cells=cfg.dataset.get("exclude_cells", None),
     )
     logger.info(f"Dataset: {dataset}")
 
-    # ── Drop species-flagged (mislabelled) images from the whole dataset ──
-    # Done before feature extraction so flagged images never enter the gallery,
+    # ── Audit excluded cells against the full (pre-restriction) image set ──
+    all_present_cells = {(loc, sp) for _, _, sp, loc in dataset.samples}
+    cell_image_counts: Dict[str, int] = {}
+    for _, _, sp, loc in dataset.samples:
+        if (loc, sp) in both_cells or (loc, sp) in gallery_cells or (loc, sp) in query_cells:
+            cell_image_counts[f"{loc}/{sp}"] = cell_image_counts.get(f"{loc}/{sp}", 0) + 1
+    referenced_cells = {(c["location"], c["species"]) for c in exclude_cells}
+    unknown_cells = sorted(referenced_cells - all_present_cells)
+    if unknown_cells:
+        logger.warning(
+            f"exclude_cells references {len(unknown_cells)} cell(s) not present in "
+            f"the dataset (check spelling): {unknown_cells}"
+        )
+
+    # ── Drop species-flagged images + mode=both cells from the dataset ────
+    # Done before feature extraction so dropped images never enter the gallery,
     # the query set, or the SimpleShot centering statistics.
     n_flagged_excluded = 0
-    if flagged_keys:
+    n_cell_dropped = 0
+    if flagged_keys or both_cells:
         keep_indices = [
             i for i, (path_str, _, species, location) in enumerate(dataset.samples)
             if _composite_key(location, species, Path(path_str).name) not in flagged_keys
+            and (location, species) not in both_cells
         ]
-        n_flagged_excluded = len(dataset.samples) - len(keep_indices)
+        n_flagged_excluded = sum(
+            1 for (path_str, _, species, location) in dataset.samples
+            if _composite_key(location, species, Path(path_str).name) in flagged_keys
+        )
+        n_cell_dropped = sum(
+            1 for (_, _, species, location) in dataset.samples
+            if (location, species) in both_cells
+        )
         dataset.restrict_to_indices(keep_indices)
         logger.info(
-            f"Dropped {n_flagged_excluded} species-flagged image(s); "
-            f"dataset now {len(dataset.samples)} images, {len(dataset.classes)} classes."
+            f"Removed {n_flagged_excluded} species-flagged + {n_cell_dropped} "
+            f"mode=both cell image(s) (overlap counted in both); dataset now "
+            f"{len(dataset.samples)} images, {len(dataset.classes)} classes."
         )
         if len(dataset.classes) != len(class_split["all"]):
             logger.warning(
-                "Flag exclusion removed an entire class! "
+                "Exclusion removed an entire class! "
                 f"classes now: {dataset.classes}"
             )
 
@@ -620,6 +723,29 @@ def main(cfg: DictConfig) -> None:
 
     sample_locations = [loc for _, _, _, loc in dataset.samples]
     sample_labels    = [lbl for _, lbl, _, _ in dataset.samples]
+
+    # Per-sample morphological part (or None when unlabelled), aligned row-for-row
+    # with dataset.samples / the embedding tensor. Used to report the query
+    # shot-type (part) mix per cell in the results JSON.
+    sample_parts = [
+        part_map.get(_composite_key(loc, sp, Path(p).name))
+        for p, _, sp, loc in dataset.samples
+    ]
+
+    # ── Resolve mode=gallery / mode=query cells to sample-index sets ──────
+    # Indices are positions in the (post-restriction) dataset, so they align
+    # row-for-row with the embedding tensor extracted below.
+    gallery_excluded_idx: set = {
+        i for i, (_, _, sp, loc) in enumerate(dataset.samples) if (loc, sp) in gallery_cells
+    }
+    query_excluded_idx: set = {
+        i for i, (_, _, sp, loc) in enumerate(dataset.samples) if (loc, sp) in query_cells
+    }
+    if gallery_excluded_idx or query_excluded_idx:
+        logger.info(
+            f"Cell exclusion (kept in dataset): {len(gallery_excluded_idx)} image(s) "
+            f"barred from gallery, {len(query_excluded_idx)} image(s) barred from query."
+        )
 
     # ── Index structures ─────────────────────────────────────────────────
     class_to_sample_indices: Dict[int, List[int]] = defaultdict(list)
@@ -648,6 +774,25 @@ def main(cfg: DictConfig) -> None:
             continue
         class_to_part_to_indices[lbl][part].append(i)
         n_annotated += 1
+
+    # Apply mode=gallery (and mode=both, already dropped above) cell exclusions:
+    # remove these sample indices from the part-indexed gallery pool. Done AFTER
+    # counting annotations so match_rate still reflects true part-label coverage.
+    # Both the part-balanced sampler and the random-k baseline draw from this
+    # pool, so the exclusion applies to both gallery strategies identically.
+    n_gallery_excluded_pool = 0
+    if gallery_excluded_idx:
+        for c in range(n_classes):
+            for p in PARTS:
+                before = len(class_to_part_to_indices[c][p])
+                class_to_part_to_indices[c][p] = [
+                    i for i in class_to_part_to_indices[c][p] if i not in gallery_excluded_idx
+                ]
+                n_gallery_excluded_pool += before - len(class_to_part_to_indices[c][p])
+        logger.info(
+            f"Removed {n_gallery_excluded_pool} image(s) from the part-indexed "
+            f"gallery pool via mode=gallery cell exclusion."
+        )
 
     # Flattened part-labelled pool per class — the random-k baseline draws from
     # this *identical* set so the only variable vs. part-balanced is selection.
@@ -678,7 +823,9 @@ def main(cfg: DictConfig) -> None:
     if empty_classes:
         raise RuntimeError(
             f"Classes with zero part-labelled images: {empty_classes}. "
-            "Cannot build a gallery prototype for them."
+            "Cannot build a gallery prototype for them. "
+            "(If you used mode=gallery / mode=both cell exclusions, they may have "
+            "removed every gallery-eligible image for one of these species.)"
         )
 
     for cls_i, cls_name in enumerate(class_names):
@@ -792,6 +939,9 @@ def main(cfg: DictConfig) -> None:
 
     for fold_idx, held_out_loc in enumerate(all_locations):
         query_idxs = location_to_sample_indices[held_out_loc]
+        # Drop mode=query cells from the held-out location's query set.
+        if query_excluded_idx:
+            query_idxs = [i for i in query_idxs if i not in query_excluded_idx]
         if not query_idxs:
             continue
 
@@ -875,7 +1025,18 @@ def main(cfg: DictConfig) -> None:
                     "n_correct":   float(np.mean([e["n_correct"] for e in sp_entries])),
                     "accuracy":    float(np.mean(sp_accs)),
                     "accuracy_std": float(np.std(sp_accs)) if n_gallery_seeds > 1 else 0.0,
+                    # Raw per-seed values (n_groups fixed across seeds; only the
+                    # gallery draw varies) so a downstream script can recover both
+                    # the pooled mean and the seed mean +/- std at the species and
+                    # species x location level without a rerun.
+                    "per_seed": [
+                        {"seed": gseed, "n_correct": e["n_correct"], "accuracy": e["accuracy"]}
+                        for gseed, e in zip(gallery_seeds, sp_entries)
+                    ] if n_gallery_seeds > 1 else None,
                 }
+
+            # Confusion matrix summed across gallery seeds (rows=true, cols=pred)
+            cm_sum = np.sum([r["confusion_matrix"] for r in seed_results], axis=0)
 
             return {
                 "accuracy":     avg_acc,
@@ -884,6 +1045,7 @@ def main(cfg: DictConfig) -> None:
                 "n_correct":    float(np.mean([r["n_correct"] for r in seed_results])),
                 "n_samples":    int(np.mean([r["n_groups"] for r in seed_results])),
                 "per_species":  avg_per_species,
+                "confusion_matrix": cm_sum.tolist(),
                 "per_seed": [
                     {"seed": gseed, "accuracy": r["accuracy"]}
                     for gseed, r in zip(gallery_seeds, seed_results)
@@ -911,6 +1073,28 @@ def main(cfg: DictConfig) -> None:
                 query_species_counts[class_names[cls_i]] = cnt
         n_query_groups = sum(len(g) for g in query_groups_by_cls.values())
 
+        # Query shot-type (part) mix per species at this held-out location. The
+        # query images are fixed across gallery seeds, so these are exact integer
+        # counts (no averaging, unlike gallery_composition). Sum to the cell's
+        # n_query_images / query_species_counts; images with no part label are
+        # tallied under "unlabelled" (emitted only when present).
+        query_composition: Dict[str, Dict[str, int]] = {}
+        for cls_i in range(n_classes):
+            sp_q = [i for i in query_idxs if sample_labels[i] == cls_i]
+            if not sp_q:
+                continue
+            comp = {p: 0 for p in PARTS}
+            unlabelled = 0
+            for i in sp_q:
+                part = sample_parts[i]
+                if part in comp:
+                    comp[part] += 1
+                else:
+                    unlabelled += 1
+            if unlabelled:
+                comp["unlabelled"] = unlabelled
+            query_composition[class_names[cls_i]] = comp
+
         fold_result: Dict = {
             "held_out_camera_type": location_camera_type[held_out_loc],
             "n_query_images": len(query_idxs),
@@ -920,6 +1104,7 @@ def main(cfg: DictConfig) -> None:
             "n_skipped_species": len(single_loc_classes),
             "part_balanced": pb_result,
             "gallery_composition": avg_composition,
+            "query_composition": query_composition,
         }
         if run_baseline:
             fold_result["random_k"] = _avg_seed_results(rnd_seed_results)
@@ -950,6 +1135,7 @@ def main(cfg: DictConfig) -> None:
         ]
         sp_correct: Dict[str, float] = {c: 0.0 for c in class_names}
         sp_total:   Dict[str, int]   = {c: 0 for c in class_names}
+        cm_global = np.zeros((len(class_names), len(class_names)), dtype=float)
         for loc_data in per_location_results.values():
             if strategy not in loc_data:
                 continue
@@ -958,6 +1144,9 @@ def main(cfg: DictConfig) -> None:
                     continue
                 sp_correct[cls_name] += sp["n_correct"]
                 sp_total[cls_name]   += sp["n_groups"]
+            cm = loc_data[strategy].get("confusion_matrix")
+            if cm is not None:
+                cm_global += np.asarray(cm, dtype=float)
         return {
             "mean_accuracy": float(np.mean(loc_accs)),
             "std_accuracy":  float(np.std(loc_accs)),
@@ -968,6 +1157,8 @@ def main(cfg: DictConfig) -> None:
                 c: (sp_correct[c] / sp_total[c] if sp_total[c] > 0 else None)
                 for c in class_names
             },
+            # rows=true, cols=pred, pooled over folds & seeds
+            "confusion_matrix": cm_global.tolist(),
         }
 
     # ── Log summary ───────────────────────────────────────────────────────
@@ -1043,12 +1234,23 @@ def main(cfg: DictConfig) -> None:
             "probe_weight_decay":    float(ecfg.get("probe_weight_decay", 1e-3)),
             "run_random_baseline":   run_baseline,
             "exclude_species_flags": sorted(exclude_flags),
+            "exclude_cells":         exclude_cells,
         },
 
         # ── What it ran on (post flag-exclusion); fully describes the data ──
         "dataset":          dataset_metadata,
         "n_flagged_excluded": n_flagged_excluded,
         "excluded_images":  excluded_images,
+        # Per-cell (species x location) exclusion (auditable from the result file)
+        "cell_exclusion_summary": {
+            "n_both_dropped_cells":  len(both_cells),
+            "n_gallery_only_cells":  len(gallery_cells),
+            "n_query_only_cells":    len(query_cells),
+            "n_cell_images_dropped": n_cell_dropped,
+            "n_gallery_pool_removed": n_gallery_excluded_pool,
+            "cell_image_counts":     cell_image_counts,
+            "unknown_cells":         [list(c) for c in unknown_cells],
+        },
 
         # ── Headline scores (fold-mean) ──
         "summaries":        summaries,

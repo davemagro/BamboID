@@ -42,6 +42,9 @@ checkpoints/
 # Transfer archives
 baseline/transfer.zip
 
+# Camera app captured photos (development test shots, not source code)
+hardware/camera_app/
+
 # OS
 .DS_Store
 Thumbs.db

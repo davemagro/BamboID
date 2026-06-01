@@ -1,0 +1,54 @@
+defaults:
+  - dataset: bamboo
+  - model: dino_vits             # Phase 1 winner: DINO ViT-S/16
+  - evaluation: linear_probe     # Phase 1 winner: LinearProbe
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: eval_lolo_pbpb_J5
+
+seed: 42
+backbone_checkpoint: null
+
+lolo:
+  # === Gallery part-balance parameter ===
+  j_per_part: 5                # shots per morphological part in the gallery
+                               # total gallery k = j_per_part × 4  (J=5 → k=20)
+
+  # === Query part-balance parameter ===
+  j_per_query: null            # shots per morphological part in the query set
+                               # null = use j_per_part (matched gallery/query balance)
+                               # Set independently to decouple: e.g. j_per_part=5 j_per_query=2
+                               # Only images AT the held-out location are eligible;
+                               # missing parts at a location contribute 0 (no cross-loc fallback).
+
+  # === Query settings ===
+  n_query: 5                   # query group size (fixed — mirrors deployment: 5-shot decision)
+  min_image_draws: 3           # each query image appears in ≥ this many groups
+
+  # === Gallery seeds ===
+  gallery_seed: 42
+  gallery_seeds: [42, 123, 456, 789, 1337, 2024, 7, 99, 256, 512, 1024, 31337, 8, 88, 888, 2718, 3141, 1618, 6022, 9001]
+
+  # === Mislabelled-image exclusion ===
+  exclude_species_flags: [possibly_wrong, definitely_wrong]
+
+  # === Part-map source ===
+  annotated_json: results/annotated.json
+
+  # === Camera classification (for fold logging only) ===
+  rpi_location_prefixes:
+    - "ua-"
+    - "nagdayao-"
+    - "calog-road-side"
+    - "millamena"
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

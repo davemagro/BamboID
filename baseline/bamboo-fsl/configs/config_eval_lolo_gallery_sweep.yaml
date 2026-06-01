@@ -1,0 +1,77 @@
+defaults:
+  - dataset: bamboo
+  - model: dino_vits
+  - evaluation: linear_probe
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: lolo_gallery_sweep
+seed: 42
+backbone_checkpoint: null
+
+# ─── Experiment 1: Quantity Gap ──────────────────────────────────────────────
+# Sweep k (gallery images per species) from sparse to rich coverage.
+# Shows that accuracy improves as users register more images.
+quantity_sweep:
+  enabled: true
+  k_values: [1, 2, 3, 5, 10, 20, 30, 50]
+
+# ─── Experiment 2: Part/View Diversity Gap ───────────────────────────────────
+# Fixed k_budget, vary the part-type composition of the gallery.
+# Shows that a gallery restricted to one view type hurts accuracy;
+# diverse morphological coverage (leaf + internode + node + whole) heals it.
+# Surrogate for the wet/dry season diversity claim.
+part_diversity:
+  enabled: true
+  k_budget: 12            # total gallery images per species; j_per_part = k_budget / 4 = 3
+  # Strategies: leaf/internode_cluster/node/whole_only draw all k from one part type.
+  # random_k draws k images without part constraint (full dataset).
+  # part_balanced draws j_per_part images from each of the 4 part types.
+  strategies:
+    - leaf_only
+    - internode_cluster_only
+    - node_only
+    - whole_only
+    - random_k
+    - part_balanced
+
+# ─── Experiment 3: Location Diversity Gap ────────────────────────────────────
+# Fixed k, vary how many distinct collection sites the gallery draws from.
+# Shows that a gallery from a single site is brittle;
+# spreading across more sites heals accuracy.
+# -1 is a sentinel meaning "all available locations" (no restriction).
+location_diversity:
+  enabled: true
+  k_shot: 10
+  max_gallery_locs_values: [1, 2, 3, 5, -1]   # -1 = all available locations
+
+# ─── Shared LOLO settings ─────────────────────────────────────────────────────
+lolo:
+  # No lolo.k_shot here: each experiment controls its own gallery size.
+  gallery_seeds: [42, 123, 456]    # 3 independent gallery draws per fold; results averaged
+  n_query: 10                      # query group size (canonical aggregated deployment setting)
+  min_image_draws: 5               # each query image appears in >= this many groups
+  exclude_species_flags: [possibly_wrong, definitely_wrong]
+  annotated_json: results/annotated.json
+  exclude_cells: []
+  rpi_location_prefixes:
+    - "ua-"
+    - "nagdayao-"
+    - "calog-road-side"
+    - "millamena"
+
+# Clean profile only — camera robustness is a separate axis and is already
+# covered by the dedicated eval scripts.
+camera_profiles:
+  - name: clean
+
+output_dir: ${hydra:runtime.cwd}/results
+output_filename: lolo_gallery_sweep_results.json
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

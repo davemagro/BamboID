@@ -1,0 +1,14 @@
+# Backbone config for DINO v1 ViT-B/16 (Facebook Research).
+# Base variant of the DINO family; 768-dim CLS token, patch size 16.
+# Twice the capacity of the Phase-1-winning ViT-S/16 (384-dim).
+backbone: dino_vitb16
+pretrained: true
+freeze_backbone: false
+use_projection_head: false
+dropout: 0.0
+
+n_classes: 6
+
+layerwise_lr_decay: true
+layerwise_lr_decay_factor: 0.75
+n_layers: 12

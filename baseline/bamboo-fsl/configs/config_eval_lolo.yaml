@@ -18,6 +18,40 @@ lolo:
   n_query: 5                          # query group size
   min_image_draws: 3                  # each query image must appear in at least this many groups
 
+  # === Mislabelled-image exclusion (mirrors eval_lolo_part_balanced.py) ===
+  # Images whose species_flag annotation is in this list are dropped from the
+  # whole dataset (gallery + query + SimpleShot centering) before feature
+  # extraction — a wrong species label both corrupts the prototype it joins and
+  # makes the query ground-truth unreliable. Set to [] to keep all images
+  # (reproduces the original pre-exclusion runs), or [definitely_wrong] to keep
+  # the borderline ones.
+  exclude_species_flags: [possibly_wrong, definitely_wrong]
+
+  # Label Studio export carrying the species_flag annotations. Resolved relative
+  # to the invocation cwd, then to the project root. Join to on-disk images uses
+  # a collision-proof location/species/filename key. Only consulted when
+  # exclude_species_flags is non-empty.
+  annotated_json: results/annotated.json
+
+  # === Per-cell (species x location) exclusion ===
+  # Drop specific species-at-location cells from the run. Each entry needs a
+  # `species` and `location` matching the on-disk folder names exactly, plus an
+  # optional `mode` controlling which role the cell's images are removed from:
+  #   both     (default) - images removed from the dataset entirely: never a
+  #                        query AND never in the gallery pool for that species.
+  #   gallery            - images kept as query candidates but never sampled
+  #                        into the gallery / prototype for any fold.
+  #   query              - images kept as gallery candidates but never scored as
+  #                        a query when their location is held out.
+  # The species still appears at its OTHER locations regardless of mode.
+  # Leave empty ([]) to run on the full grid (original behaviour).
+  exclude_cells: []
+  # Example:
+  #   exclude_cells:
+  #     - {species: chinese-bamboo, location: bontol-sapa}                  # both
+  #     - {species: tinik,          location: ua-bamboo-center, mode: query}
+  #     - {species: bolo,           location: maasin-likod-balay, mode: gallery}
+
   # Camera classification for fold stratification.
   # Locations whose name starts with any of these prefixes are tagged "rpi";
   # all others are tagged "phone".  Used only for output annotation — does not

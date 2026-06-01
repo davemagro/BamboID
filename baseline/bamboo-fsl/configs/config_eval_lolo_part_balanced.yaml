@@ -39,6 +39,26 @@ lolo:
   # Set to [] to keep all images, or [definitely_wrong] to keep borderline ones.
   exclude_species_flags: [possibly_wrong, definitely_wrong]
 
+  # === Per-cell (species x location) exclusion ===
+  # Drop specific species-at-location cells from the run. Each entry needs a
+  # `species` and `location` matching the on-disk folder names exactly, plus an
+  # optional `mode` controlling which role the cell's images are removed from:
+  #   both     (default) - images removed from the dataset entirely: never a
+  #                        query AND never in the gallery pool for that species
+  #                        (also removed from the random-k baseline pool).
+  #   gallery            - images kept as query candidates but never sampled
+  #                        into the gallery / prototype (part-balanced OR random-k).
+  #   query              - images kept as gallery candidates but never scored as
+  #                        a query when their location is held out.
+  # The species still appears at its OTHER locations regardless of mode.
+  # Leave empty ([]) to run on the full grid (original behaviour).
+  exclude_cells: []
+  # Example:
+  #   exclude_cells:
+  #     - {species: chinese-bamboo, location: bontol-sapa}                  # both
+  #     - {species: tinik,          location: ua-bamboo-center, mode: query}
+  #     - {species: bolo,           location: maasin-likod-balay, mode: gallery}
+
   # === Part-map source ===
   # Label Studio export with primary_part annotations. Resolved relative to the
   # invocation cwd, then to the project root. The join to on-disk images uses a
