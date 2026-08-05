@@ -442,6 +442,18 @@ def score_energy(logits: torch.Tensor, T: float) -> np.ndarray:
     return energy.numpy()
 
 
+def score_entropy(logits: torch.Tensor) -> np.ndarray:
+    """Predictive entropy of the softmax distribution. Higher => more OOD.
+
+    Captures the full shape of the output distribution, not just the peak.
+    Unlike MSP, it is not dominated by a single class and is more sensitive
+    when probability mass is spread evenly across several classes (a common
+    failure mode for near-OOD samples in fine-grained recognition).
+    """
+    probs = F.softmax(logits, dim=1)
+    return -(probs * torch.log(probs + 1e-8)).sum(dim=1).numpy()
+
+
 class MahalanobisScorer:
     """Class-conditional means + a single SHARED (tied) covariance, fit on KNOWN
     fit embeddings only. Score = min Mahalanobis distance over KNOWN classes."""
@@ -511,6 +523,75 @@ class KNNScorer:
         return kth.numpy()
 
 
+class NCMScorer:
+    """Nearest Class Mean: cosine distance to the closest L2-normalised class mean.
+
+    Works entirely in embedding space — no logit head needed — so it is unaffected
+    by softmax dilution as n_way grows. Complementary to KNNScorer: NCM uses one
+    mean prototype per class while kNN uses all individual support shots.
+
+    Score = 1 - max_c cos_sim(x, mu_c).  Higher => more OOD.
+    """
+
+    def fit(self, emb_norm: torch.Tensor, labels: torch.Tensor, n_classes: int) -> None:
+        D = emb_norm.shape[1]
+        means = torch.zeros(n_classes, D)
+        for c in range(n_classes):
+            mu = emb_norm[labels == c].mean(dim=0)
+            nrm = mu.norm(p=2)
+            means[c] = mu / nrm if nrm > 0 else mu
+        self.means = means  # (n_classes, D), each row L2-normalised
+
+    def score(self, emb_norm: torch.Tensor) -> np.ndarray:
+        sims = emb_norm @ self.means.t()               # (N, C) cosine similarities
+        return (1.0 - sims.max(dim=1).values).numpy()  # higher => more OOD
+
+
+class RelativeMahalanobisScorer:
+    """Relative Mahalanobis Distance (Ren et al. 2021).
+
+    Score = min_c Maha(x, class_c) - Maha(x, global)
+
+    Subtracting the global-distribution distance corrects for background structure
+    in the feature space: OOD samples that happen to fall inside the global
+    training manifold but outside all class clusters are correctly flagged;
+    standard Mahalanobis can miss these because they have a moderate class distance.
+    Shares MahalanobisScorer's tied within-class precision for the class term; the
+    global term uses a separate full-scatter covariance over all fit embeddings.
+
+    Higher score => more OOD.
+    """
+
+    def __init__(self, eps: float):
+        self.eps = eps
+        self._class_scorer = MahalanobisScorer(eps=eps)
+
+    def fit(self, emb_norm: torch.Tensor, labels: torch.Tensor, n_classes: int) -> None:
+        self._class_scorer.fit(emb_norm, labels, n_classes)
+
+        # Global Gaussian: after the shared global centering (same center as
+        # _class_scorer), the global mean is 0, so d_global = x_c^T P_g x_c.
+        center = self._class_scorer.center
+        x = emb_norm - center
+        D = x.shape[1]
+        cov_g = (x.t() @ x) / max(x.shape[0], 1)
+        cov_g += self.eps * torch.eye(D)
+        try:
+            prec = torch.linalg.inv(cov_g)
+            if not torch.isfinite(prec).all():
+                raise RuntimeError("non-finite")
+        except Exception:  # noqa: BLE001
+            prec = torch.linalg.pinv(cov_g)
+        self._global_prec = prec
+        self._center = center
+
+    def score(self, emb_norm: torch.Tensor) -> np.ndarray:
+        class_d = torch.tensor(self._class_scorer.score(emb_norm), dtype=torch.float32)
+        xc = emb_norm - self._center
+        global_d = (xc @ self._global_prec * xc).sum(dim=1)
+        return (class_d - global_d).numpy()
+
+
 # ---------------------------------------------------------------------------
 # Metrics — OOD treated as the positive class (label 1)
 # ---------------------------------------------------------------------------
@@ -557,7 +638,7 @@ def _agg(values: List[float]) -> Dict[str, float]:
     return {"mean": float(arr.mean()), "std": float(arr.std()), "n": int(arr.size)}
 
 
-METHODS = ["msp", "energy", "mahalanobis", "knn"]
+METHODS = ["msp", "energy", "entropy", "mahalanobis", "knn", "ncm", "rmd"]
 
 
 # ---------------------------------------------------------------------------
@@ -761,6 +842,10 @@ def main(cfg: DictConfig) -> None:
         maha.fit(fit_norm, fit_labels, n_known)
         knn = KNNScorer(k=knn_k, metric=knn_metric)
         knn.fit(fit_norm)
+        ncm = NCMScorer()
+        ncm.fit(fit_norm, fit_labels, n_known)
+        rmd = RelativeMahalanobisScorer(eps=maha_eps)
+        rmd.fit(fit_norm, fit_labels, n_known)
         fit_secs = time.time() - t_fit
 
         # ID closed-set accuracy (sanity: should track Phase 1 ~0.9+).
@@ -773,10 +858,13 @@ def main(cfg: DictConfig) -> None:
         method_scores: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
         timings: Dict[str, float] = {}
 
-        t = time.time(); method_scores["msp"] = (score_msp(id_logits), score_msp(ood_logits)); timings["msp"] = time.time() - t
-        t = time.time(); method_scores["energy"] = (score_energy(id_logits, energy_T), score_energy(ood_logits, energy_T)); timings["energy"] = time.time() - t
-        t = time.time(); method_scores["mahalanobis"] = (maha.score(id_norm), maha.score(ood_norm)); timings["mahalanobis"] = time.time() - t
-        t = time.time(); method_scores["knn"] = (knn.score(id_norm), knn.score(ood_norm)); timings["knn"] = time.time() - t
+        t = time.time(); method_scores["msp"]       = (score_msp(id_logits),            score_msp(ood_logits));            timings["msp"]       = time.time() - t
+        t = time.time(); method_scores["energy"]    = (score_energy(id_logits, energy_T), score_energy(ood_logits, energy_T)); timings["energy"]    = time.time() - t
+        t = time.time(); method_scores["entropy"]   = (score_entropy(id_logits),          score_entropy(ood_logits));          timings["entropy"]   = time.time() - t
+        t = time.time(); method_scores["mahalanobis"] = (maha.score(id_norm),             maha.score(ood_norm));               timings["mahalanobis"] = time.time() - t
+        t = time.time(); method_scores["knn"]       = (knn.score(id_norm),                knn.score(ood_norm));                timings["knn"]       = time.time() - t
+        t = time.time(); method_scores["ncm"]       = (ncm.score(id_norm),                ncm.score(ood_norm));                timings["ncm"]       = time.time() - t
+        t = time.time(); method_scores["rmd"]       = (rmd.score(id_norm),                rmd.score(ood_norm));                timings["rmd"]       = time.time() - t
 
         methods_out: Dict[str, dict] = {}
         for m in METHODS:

@@ -54,12 +54,12 @@ python bamboo_app.py --no-gl
 Install on Raspberry Pi:
 ```bash
 sudo apt install -y python3-picamera2 python3-pyqt5 python3-pyqt5.qtopengl python3-numpy
-pip install torch torchvision pillow   # in the app venv
+pip install torch torchvision pillow transformers   # in the app venv
 ```
 
-**Pre-cache DINO weights for offline field use** (run once with internet):
+**Pre-cache DINOv3 weights for offline field use** (run once with internet):
 ```bash
-python -c "import torch; torch.hub.load('facebookresearch/dino:main', 'dino_vits16', pretrained=True); print('cached')"
+python -c "from transformers import AutoModel; AutoModel.from_pretrained('facebook/dinov3-vits16-pretrain-lvd1689m'); print('cached')"
 ```
 
 ## App Screens
@@ -82,19 +82,19 @@ python -c "import torch; torch.hub.load('facebookresearch/dino:main', 'dino_vits
 
 ## AI Model (`bamboo/model.py`)
 
-**Real model** — DINO ViT-S/16 (frozen backbone) + per-query Linear Probe.
+**Real model** — DINOv3 ViT-S+/16 (frozen backbone) + per-query Linear Probe.
 
 | Component | Detail |
 |-----------|--------|
-| Backbone | DINO ViT-S/16 from `facebookresearch/dino:main` via torch.hub |
+| Backbone | DINOv3 ViT-S+/16 from `facebook/dinov3-vits16-pretrain-lvd1689m` via HuggingFace |
 | Feature dim | 384 (CLS token, L2-normalized) |
 | Classifier | Per-query LinearProbe — trained fresh for each `identify()` call |
 | LP hypers | 100 steps, Adam lr=0.01, wd=1e-3 (match research Phase 1 Step D) |
-| RPi latency | ~158 ms DINO forward + ~50 ms LP fit ≈ 200 ms total per query |
+| RPi latency | ~158 ms forward + ~50 ms LP fit ≈ 200 ms total per query (at 1.6 GHz cap) |
 
 ```python
 class DinoLinearProbeModel:          # bamboo_app.py imports as ProtoNetModel (alias)
-    def encode(image_path)           → np.ndarray (384,)    # DINO CLS token, unit-norm
+    def encode(image_path)           → np.ndarray (384,)    # DINOv3 CLS token, unit-norm
     def compute_prototype(paths)     → np.ndarray (n, 384)  # stack of per-image embeddings
     def identify(query_path, protos) → list[(id, conf)]     # LP fit + softmax predict
 ```
@@ -102,9 +102,9 @@ class DinoLinearProbeModel:          # bamboo_app.py imports as ProtoNetModel (a
 **Registration flow**: `compute_prototype()` stores the full `(n_support × 384)` embedding
 matrix (not a mean vector), giving `identify()` proper k-shot training data.
 
-**Offline**: weights cached at `~/.cache/torch/hub/` after first run.  Pass
-`model_path='/path/to/dino_vits16_state.pt'` to `DinoLinearProbeModel()` for a
-fully hub-free deployment.
+**Offline**: weights cached at `~/.cache/huggingface/` after first run.  Pass
+`model_path='/path/to/dinov3_vits16_local'` (a directory saved via `save_pretrained`) to
+`DinoLinearProbeModel()` for a fully offline deployment.
 
 **DB migration**: if the DB has stub entries (old 128-dim random vectors), delete
 `~/.local/share/bamboid/species.db` and re-register all species.

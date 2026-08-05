@@ -36,17 +36,47 @@ _BACKBONE_FEATURE_DIMS: Dict[str, int] = {
 
 class _HFViTWrapper(nn.Module):
     """Thin wrapper that makes a HuggingFace ViT model accept a plain image
-    tensor (B, C, H, W) and return the 768-dim CLS token directly."""
+    tensor (B, C, H, W) and return a 384/768-dim feature vector.
 
-    def __init__(self, hf_model: nn.Module) -> None:
+    Two pooling modes:
+    - CLS (default): returns last_hidden_state[:, 0] — the global CLS token.
+    - Attention pooling: weighted average of patch tokens using the CLS→patch
+      attention from the last transformer block, averaged across heads.  Patch
+      tokens get higher weight when they are salient (foreground), reducing the
+      influence of background on the embedding.  Requires output_attentions=True
+      which adds a small overhead (~5–10 ms on CPU).
+    """
+
+    def __init__(self, hf_model: nn.Module, attention_pooling: bool = False) -> None:
         super().__init__()
         self.model = hf_model
+        self.attention_pooling = attention_pooling
+        # DINOv3 prepends register tokens between CLS and patch tokens.
+        cfg = getattr(hf_model, "config", None)
+        self._n_registers: int = int(getattr(cfg, "num_register_tokens", 0)) if cfg else 0
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.model(pixel_values=x).last_hidden_state[:, 0]
+        if not self.attention_pooling:
+            return self.model(pixel_values=x).last_hidden_state[:, 0]
+
+        out = self.model(pixel_values=x, output_attentions=True)
+        # Token layout: [CLS(0), reg_1..reg_R, patch_1..patch_N]
+        patch_start = 1 + self._n_registers
+        patch_feats = out.last_hidden_state[:, patch_start:, :]   # (B, N, D)
+
+        # Last-layer CLS→patch attention averaged across heads → softmax weights
+        attn = out.attentions[-1]                                  # (B, heads, T, T)
+        attn_weights = attn[:, :, 0, patch_start:].mean(dim=1)    # (B, N)
+        attn_weights = attn_weights.softmax(dim=-1).unsqueeze(-1)  # (B, N, 1)
+
+        return (attn_weights * patch_feats).sum(dim=1)             # (B, D)
 
 
-def build_backbone(name: str, pretrained: bool = True) -> tuple[nn.Module, int]:
+def build_backbone(
+    name: str,
+    pretrained: bool = True,
+    attention_pooling: bool = False,
+) -> tuple[nn.Module, int]:
     """Instantiate a backbone and return (backbone, feature_dim).
 
     The backbone's classification head is removed; output is a feature
@@ -55,6 +85,9 @@ def build_backbone(name: str, pretrained: bool = True) -> tuple[nn.Module, int]:
     Args:
         name: Backbone identifier (see module docstring for options).
         pretrained: Load ImageNet-1k weights when True.
+        attention_pooling: For HuggingFace ViT backbones (dinov3_*), use
+            attention-weighted patch pooling instead of the plain CLS token.
+            Ignored for CNN and torch.hub ViT backbones.
 
     Returns:
         Tuple of (backbone_module, output_feature_dim).
@@ -121,26 +154,31 @@ def build_backbone(name: str, pretrained: bool = True) -> tuple[nn.Module, int]:
         # ImageNet-normalized tensors (same stats as the rest of this pipeline).
         from transformers import AutoModel  # type: ignore[import]
 
+        attn_impl = "eager" if attention_pooling else "sdpa"
         hf_model = AutoModel.from_pretrained(
-            "facebook/dinov3-vitb16-pretrain-lvd1689m"
+            "facebook/dinov3-vitb16-pretrain-lvd1689m",
+            attn_implementation=attn_impl,
         )
         if not pretrained:
             hf_model.init_weights()
 
-        model = _HFViTWrapper(hf_model)
+        model = _HFViTWrapper(hf_model, attention_pooling=attention_pooling)
         feat_dim = 768
     elif name == "dinov3_vits16":
         # DINOv3 ViT-S+/16 (Facebook Research). 384-dim CLS token, patch size 16,
         # 4 register tokens. Small variant of the DINOv3 family.
         from transformers import AutoModel  # type: ignore[import]
 
+        # sdpa (default) doesn't return attention weights; eager does.
+        attn_impl = "eager" if attention_pooling else "sdpa"
         hf_model = AutoModel.from_pretrained(
-            "facebook/dinov3-vits16-pretrain-lvd1689m"
+            "facebook/dinov3-vits16-pretrain-lvd1689m",
+            attn_implementation=attn_impl,
         )
         if not pretrained:
             hf_model.init_weights()
 
-        model = _HFViTWrapper(hf_model)
+        model = _HFViTWrapper(hf_model, attention_pooling=attention_pooling)
         feat_dim = 384
     else:
         supported = sorted(_BACKBONE_FEATURE_DIMS)
@@ -179,12 +217,15 @@ class EmbeddingNet(nn.Module):
         dropout: float = 0.1,
         freeze_backbone: bool = False,
         use_projection_head: bool = True,
+        attention_pooling: bool = False,
     ) -> None:
         super().__init__()
         self.backbone_name = backbone_name
         self.embedding_dim = embedding_dim
 
-        self.backbone, feat_dim = build_backbone(backbone_name, pretrained)
+        self.backbone, feat_dim = build_backbone(
+            backbone_name, pretrained, attention_pooling=attention_pooling
+        )
 
         if freeze_backbone:
             for p in self.backbone.parameters():

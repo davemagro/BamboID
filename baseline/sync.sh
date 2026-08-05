@@ -1,7 +1,7 @@
 
 # WSL
 rsync -avz --progress \
-      -e "ssh -p 43706" \
+      -e "ssh -p 50583" \
       --include='results/annotated.json' \
       --exclude='results/*' \
       --exclude='.venv/' \
@@ -12,7 +12,7 @@ rsync -avz --progress \
       --exclude='organized_backup.zip' \
       --exclude='.git/' \
       "/mnt/c/Users/user/Desktop/School/4TH YEAR - 1ST SEM/RESEARCH/research_ai/baseline/" \
-      root@95.253.220.115:/workspace/baseline/
+      root@180.70.178.129:/workspace/baseline/
 
 rsync -avz --progress \
       --exclude='.venv/' \
@@ -27,8 +27,8 @@ rsync -avz --progress \
       rpi@rpi:/home/rpi/thesis/
 
 
-rsync -avz -e "ssh -p 43706" root@95.253.220.115:/workspace/baseline/bamboo-fsl/logs/ logs/
-rsync -avz -e "ssh -p 43706" root@95.253.220.115:/workspace/baseline/bamboo-fsl/results/ results/
+rsync -avz -e "ssh -p 50583" root@180.70.178.129:/workspace/baseline/bamboo-fsl/logs/ logs/
+rsync -avz -e "ssh -p 50583" root@180.70.178.129:/workspace/baseline/bamboo-fsl/results/ results/
 rsync -avz -e "ssh -p 40008" root@195.189.61.56:/workspace/baseline/bamboo-fsl/checkpoints/ checkpoints/
 cd baseline/bamboo-fsl
 

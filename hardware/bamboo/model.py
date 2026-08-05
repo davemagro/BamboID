@@ -1,8 +1,9 @@
 """
-DINO ViT-S/16 + per-query Linear Probe classifier for BamboID.
+DINOv3 ViT-S+/16 + per-query Linear Probe classifier for BamboID.
 
-Backbone : DINO ViT-S/16 (Facebook Research, self-supervised, pretrained)
-             • 384-dim CLS-token output
+Backbone : DINOv3 ViT-S+/16 (Facebook Research, self-supervised, pretrained)
+             • 384-dim CLS-token output, 4 register tokens
+             • Loaded from HuggingFace: facebook/dinov3-vits16-pretrain-lvd1689m
              • Fully frozen during all inference; never fine-tuned in the field
 Classifier: Per-query Linear Probe  (Tian et al., ECCV 2020)
              • A fresh linear head is trained from scratch on every identify()
@@ -35,37 +36,35 @@ images, recalibrated whenever a species is registered/removed. See
 
 DB compatibility
 -----------------
-compute_prototype() now stores an (n_support × 384) matrix instead of the
-old (128,) random vector, so the LP head gets proper k-shot training data.
-Legacy 1-D entries are handled gracefully as 1-shot support examples, but a
-dimension mismatch (old 128-dim vs new 384-dim) will raise RuntimeError with
+compute_prototype() stores an (n_support × 384) matrix so the LP head gets
+proper k-shot training data.  Legacy 1-D entries are handled gracefully as
+1-shot support examples, but a dimension mismatch will raise RuntimeError with
 a clear message — just clear the DB and re-register species to fix it.
 
 Offline deployment on Raspberry Pi
 ------------------------------------
-DINO weights are fetched from torch.hub on first run and cached at
-~/.cache/torch/hub/.  All subsequent runs are fully offline.
+DINOv3 weights are fetched from HuggingFace on first run and cached at
+~/.cache/huggingface/.  All subsequent runs are fully offline.
 
-Pre-cache once (on Pi with internet, or rsync the cache from a dev machine):
+Pre-cache once (on Pi with internet, or rsync the HF cache from a dev machine):
     python -c "
-    import torch
-    torch.hub.load('facebookresearch/dino:main', 'dino_vits16', pretrained=True)
+    from transformers import AutoModel
+    AutoModel.from_pretrained('facebook/dinov3-vits16-pretrain-lvd1689m')
     print('Done')
     "
 
-For a fully hub-free deployment, save the weights to a local file:
+For a fully hub-free deployment, save the model to a local directory:
     # On any machine with internet:
-    import torch
-    m = torch.hub.load('facebookresearch/dino:main', 'dino_vits16', pretrained=True)
-    torch.save(m.state_dict(), '/path/to/dino_vits16_state.pt')
+    from transformers import AutoModel
+    m = AutoModel.from_pretrained('facebook/dinov3-vits16-pretrain-lvd1689m')
+    m.save_pretrained('/path/to/dinov3_vits16_local')
 
-    # Then pass that path to DinoLinearProbeModel(model_path=...) and update
-    # DINO_WEIGHTS_PATH in bamboo_app.py accordingly.
+    # Then pass that directory to DinoLinearProbeModel(model_path=...).
 
 Dependencies
 -------------
-    pip install torch torchvision pillow
-    (torch / torchvision must be available in the app's venv)
+    pip install torch torchvision pillow transformers
+    (torch / torchvision / transformers must be available in the app's venv)
 """
 
 from __future__ import annotations
@@ -79,7 +78,7 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 # ── Constants ──────────────────────────────────────────────────────────────
-EMBEDDING_DIM    = 384   # DINO ViT-S/16 CLS-token output dimension
+EMBEDDING_DIM    = 384   # DINOv3 ViT-S+/16 CLS-token output dimension
 UNIDENTIFIED_ID  = -1    # sentinel species_id meaning "cannot be identified"
                          # (SQLite AUTOINCREMENT always starts at 1, so -1 is safe)
 
@@ -105,10 +104,11 @@ _LP_WD    = 1e-3
 # catalog ever exceeds ~20-25 species, re-run eval_ood_threshold.py and reconsider
 # a count-invariant kNN backstop — the scoring is pluggable (_compute_ood_tau +
 # _apply_ood_gate share the MSP definition; swap both to change the score).
-_OOD_BUDGET    = 0.05    # target false-reject rate used to calibrate tau
-_OOD_GATE      = True    # enable the reject gate by default
-_OOD_CAL_FOLDS = 5       # K for cross-fit threshold calibration
-_OOD_CAL_SEED  = 42      # deterministic calibration
+_OOD_BUDGET         = 0.03   # target false-reject rate used to calibrate tau
+_OOD_GATE           = True   # enable the reject gate by default
+_OOD_CAL_FOLDS      = 5      # K for cross-fit threshold calibration
+_OOD_CAL_SEED       = 42     # deterministic calibration
+_OOD_CAL_QUERY_SIZE = 3      # query group size for tau calibration (matches UI min)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────
@@ -127,19 +127,38 @@ def _build_eval_transform():
     ])
 
 
+class _HFViTWrapper:
+    """Thin wrapper so a HuggingFace ViT model accepts a plain (B,C,H,W) tensor."""
+
+    def __init__(self, hf_model) -> None:
+        self.model = hf_model
+
+    def __call__(self, x):
+        return self.model(pixel_values=x).last_hidden_state[:, 0]
+
+    def eval(self):
+        self.model.eval()
+        return self
+
+    def to(self, device):
+        self.model = self.model.to(device)
+        return self
+
+
 # ── Model ──────────────────────────────────────────────────────────────────
 
 class DinoLinearProbeModel:
-    """DINO ViT-S/16 encoder + per-query Linear Probe classifier.
+    """DINOv3 ViT-S+/16 encoder + per-query Linear Probe classifier.
 
-    The DINO backbone is loaded once in __init__ and kept frozen throughout.
+    The DINOv3 backbone is loaded once in __init__ and kept frozen throughout.
     For every identify() call a fresh linear head is trained on the full set
     of stored support embeddings; the query is then classified by softmax.
 
     Args:
-        model_path: Optional path to a DINO ViT-S/16 state dict (.pt file).
-                    If not provided or not found, weights are loaded from
-                    torch.hub (downloaded once, then cached offline).
+        model_path: Optional path to a local HuggingFace snapshot directory
+                    (saved via ``model.save_pretrained(path)``).  If not
+                    provided or not found, weights are downloaded from
+                    HuggingFace and cached at ~/.cache/huggingface/.
         device:     PyTorch device string ('cpu', 'cuda', 'mps').
         lp_steps:   Gradient steps to train the per-query LP head.
         lp_lr:      Adam learning rate for the LP head.
@@ -167,34 +186,21 @@ class DinoLinearProbeModel:
         self._ood_enabled = bool(ood_gate)
         self._ood_budget  = float(ood_budget)
 
-        logger.info("Loading DINO ViT-S/16 backbone …")
+        logger.info("Loading DINOv3 ViT-S+/16 backbone …")
 
+        from transformers import AutoModel  # type: ignore[import]
+
+        hf_id = "facebook/dinov3-vits16-pretrain-lvd1689m"
         if model_path is not None and Path(model_path).exists():
-            # ── Local state-dict (fully offline, no hub call) ─────────────
-            # Loads the ViT-S/16 architecture from the hub registry (no
-            # weights download since pretrained=False), then injects the
-            # saved state dict.  The hub repo itself must be cached; if it
-            # isn't, run the pre-cache command from the module docstring.
-            backbone = torch.hub.load(
-                "facebookresearch/dino:main", "dino_vits16",
-                pretrained=False, verbose=False,
-            )
-            state = torch.load(
-                str(model_path), map_location="cpu", weights_only=True,
-            )
-            # Strip DataParallel 'module.' prefix if the weights were saved
-            # from a multi-GPU run.
-            if state and all(k.startswith("module.") for k in state):
-                state = {k[7:]: v for k, v in state.items()}
-            backbone.load_state_dict(state)
-            logger.info("DINO weights loaded from local file: %s", model_path)
+            # ── Local HuggingFace snapshot (fully offline) ─────────────────
+            hf_model = AutoModel.from_pretrained(str(model_path))
+            logger.info("DINOv3 weights loaded from local directory: %s", model_path)
         else:
-            # ── torch.hub (download once, then cache at ~/.cache/torch/hub/) ─
-            backbone = torch.hub.load(
-                "facebookresearch/dino:main", "dino_vits16",
-                pretrained=True, verbose=False,
-            )
-            logger.info("DINO weights loaded from torch.hub (cached)")
+            # ── HuggingFace Hub (downloaded once, cached at ~/.cache/huggingface/) ─
+            hf_model = AutoModel.from_pretrained(hf_id)
+            logger.info("DINOv3 weights loaded from HuggingFace Hub (cached)")
+
+        backbone = _HFViTWrapper(hf_model)
 
         self._backbone  = backbone.eval().to(self._device)
         self._transform = _build_eval_transform()
@@ -212,14 +218,38 @@ class DinoLinearProbeModel:
         self._lp_cache_tau:  "float | None" = None   # MSP reject threshold
 
         logger.info(
-            "DinoLinearProbeModel ready — device=%s, lp_steps=%d",
+            "DinoLinearProbeModel (DINOv3 ViT-S+/16) ready — device=%s, lp_steps=%d",
             self._device, self._lp_steps,
         )
+
+    # ── Startup warmup ────────────────────────────────────────────────────
+
+    def warmup(self, prototypes: "dict | None" = None) -> None:
+        """Pre-compile PyTorch ops and pre-train the LP/OOD cache.
+
+        Call once at app startup (in a background thread) so the first real
+        capture does not pay the cold-start penalty:
+
+          1. Dummy DINO forward  — triggers JIT kernel compilation (~1–3 s on Pi 5).
+          2. LP + OOD tau train  — populates the prototype-hash cache so the first
+             identify_from_embeddings() call is a cache hit rather than 6× LP trains.
+             Skipped if fewer than 2 species are registered (calibration impossible).
+        """
+        import torch
+
+        dummy = torch.zeros(
+            1, 3, _IMAGE_SIZE, _IMAGE_SIZE, dtype=torch.float32
+        ).to(self._device)
+        with torch.no_grad():
+            self._backbone(dummy)
+
+        if prototypes and len(prototypes) >= 2:
+            self._get_or_train_lp(prototypes)
 
     # ── Public API (same as the old ProtoNetModel stub) ────────────────────
 
     def encode(self, image_path: str) -> np.ndarray:
-        """Encode one image to a unit-norm DINO embedding.
+        """Encode one image to a unit-norm DINOv3 embedding.
 
         Args:
             image_path: Path to an RGB image (JPEG / PNG / etc.).
@@ -241,7 +271,7 @@ class DinoLinearProbeModel:
     def compute_prototype(self, support_paths: list) -> np.ndarray:
         """Encode all support images and return an embedding matrix.
 
-        Each image is encoded independently with the frozen DINO backbone.
+        Each image is encoded independently with the frozen DINOv3 backbone.
         The returned matrix ``(n_support × 384)`` is stored as-is in the DB
         so that ``identify()`` can train the LP head on all individual shots
         rather than only on a mean prototype.
@@ -442,14 +472,24 @@ class DinoLinearProbeModel:
             head = self._train_lp(sup, lbl, n_way, sup.shape[1])
 
             for c, rows in held.items():
-                q = rows.mean(axis=0)
-                nrm = float(np.linalg.norm(q))
-                if nrm > 0:
-                    q = q / nrm
-                qt = torch.tensor(q, dtype=torch.float32).unsqueeze(0).to(self._device)
-                with torch.no_grad():
-                    p = F.softmax(head(qt), dim=1).squeeze(0)
-                cal_msp.append(1.0 - float(p.max()))
+                # Simulate q=_OOD_CAL_QUERY_SIZE queries — create non-overlapping
+                # groups of that size from the held-out rows, matching the deployed
+                # minimum before a result is shown.  Groups smaller than
+                # _OOD_CAL_QUERY_SIZE (tail remainder or insufficient held images)
+                # are still scored so every held image contributes calibration data.
+                q_size = _OOD_CAL_QUERY_SIZE
+                rng_g  = np.random.RandomState(_OOD_CAL_SEED + f * 1000 + c)
+                idx    = rng_g.permutation(rows.shape[0])
+                for start in range(0, len(idx), q_size):
+                    group = rows[idx[start:start + q_size]]
+                    q = group.mean(axis=0)
+                    nrm = float(np.linalg.norm(q))
+                    if nrm > 0:
+                        q = q / nrm
+                    qt = torch.tensor(q, dtype=torch.float32).unsqueeze(0).to(self._device)
+                    with torch.no_grad():
+                        p = F.softmax(head(qt), dim=1).squeeze(0)
+                    cal_msp.append(1.0 - float(p.max()))
 
         if not cal_msp:
             return None
@@ -647,7 +687,7 @@ class DinoLinearProbeModel:
 
     def __repr__(self) -> str:
         return (
-            f"DinoLinearProbeModel("
+            f"DinoLinearProbeModel(backbone=dinov3_vits16, "
             f"device={self._device}, "
             f"lp_steps={self._lp_steps}, "
             f"lp_lr={self._lp_lr}, "

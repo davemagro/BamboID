@@ -84,7 +84,7 @@ def plot_quantity(data: dict, out_dir: Path, deployment_target: float) -> None:
     ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:.0f}%"))
     ax.set_title(
         "Gallery Coverage Effect on LOLO Accuracy\n"
-        "(DINO ViT-S/16 LP, n_query=10, 3 gallery seeds)",
+        "(DINOv3 ViT-S+/16 LP, n_query=10, 3 gallery seeds)",
         fontsize=12,
     )
     ax.legend(fontsize=9, loc="lower right")
@@ -152,7 +152,7 @@ def plot_part_diversity(data: dict, out_dir: Path) -> None:
     ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:.0f}%"))
     ax.set_title(
         f"Gallery View Diversity Effect on LOLO Accuracy\n"
-        f"(k={k_budget}, DINO ViT-S/16 LP, n_query=10)",
+        f"(k={k_budget}, DINOv3 ViT-S+/16 LP, n_query=10)",
         fontsize=12,
     )
     ax.grid(axis="x", alpha=0.3)
@@ -239,7 +239,7 @@ def plot_location_diversity(data: dict, out_dir: Path, deployment_target: float)
     ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:.0f}%"))
     ax.set_title(
         f"Gallery Location Diversity Effect on LOLO Accuracy\n"
-        f"(k={k_shot}, DINO ViT-S/16 LP, n_query=10)",
+        f"(k={k_shot}, DINOv3 ViT-S+/16 LP, n_query=10)",
         fontsize=12,
     )
     ax.legend(fontsize=9, loc="lower right")
@@ -359,7 +359,7 @@ def make_plotly_html(data: dict, out_dir: Path, deployment_target: float) -> Non
     fig.update_layout(
         title=dict(
             text="Gallery Coverage Sweep — Prototype Gap Healing<br>"
-                 "<sup>DINO ViT-S/16 LP · LOLO evaluation · n_query=10 · 3 gallery seeds</sup>",
+                 "<sup>DINOv3 ViT-S+/16 LP · LOLO evaluation · n_query=10 · 3 gallery seeds</sup>",
             x=0.5,
         ),
         height=520,
@@ -388,7 +388,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--results",
-        default="results/lolo_gallery_sweep_results.json",
+        default="results/lolo_gallery_sweep_dinov3_results.json",
         help="Path to lolo_gallery_sweep_results.json",
     )
     parser.add_argument(
@@ -400,7 +400,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--output-dir",
-        default="results/figures/lolo_gallery_sweep",
+        default="results/figures/lolo_gallery_sweep_dinov3",
         help="Directory for output figures",
     )
     args = parser.parse_args()

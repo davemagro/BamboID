@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS prototypes (
     species_id  INTEGER PRIMARY KEY REFERENCES species(id) ON DELETE CASCADE,
     embedding   BLOB    NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS config (
+    key   TEXT PRIMARY KEY,
+    value TEXT
+);
 """
 
 
@@ -148,3 +153,45 @@ class BambooDatabase:
             row["species_id"]: np.load(io.BytesIO(row["embedding"]))
             for row in rows
         }
+
+    def merge_prototype(self, species_id: int, new_embeddings: "np.ndarray") -> int:
+        """Append new_embeddings to existing prototype, deduplicating exact rows.
+
+        Returns the number of embeddings actually added (0 if all were duplicates).
+        """
+        existing = self.get_prototype(species_id)
+        if existing is None:
+            self.save_prototype(species_id, new_embeddings)
+            return len(new_embeddings)
+        merged = np.vstack([existing, new_embeddings])
+        _, idx = np.unique(merged.round(6), axis=0, return_index=True)
+        deduped = merged[np.sort(idx)]
+        added = len(deduped) - len(existing)
+        self.save_prototype(species_id, deduped)
+        return max(0, added)
+
+    # ------------------------------------------------------------------
+    # Species lookup by name
+    # ------------------------------------------------------------------
+
+    def get_species_by_scientific_name(self, name: str) -> "dict | None":
+        row = self._conn.execute(
+            "SELECT * FROM species WHERE scientific_name = ?", (name,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    # ------------------------------------------------------------------
+    # Config queries
+    # ------------------------------------------------------------------
+
+    def save_config(self, key: str, value: str):
+        self._conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)", (key, value)
+        )
+        self._conn.commit()
+
+    def get_config(self, key: str, default: str = "") -> str:
+        row = self._conn.execute(
+            "SELECT value FROM config WHERE key = ?", (key,)
+        ).fetchone()
+        return row["value"] if row else default

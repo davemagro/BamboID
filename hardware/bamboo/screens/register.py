@@ -107,6 +107,7 @@ class RegisterScreen(QWidget):
             ("identify", "📷  Identify"),
             ("species",  "🌿  Species"),
             ("register", "➕  Register"),
+            ("sync",     "☁️  Sync Gallery"),
         ):
             self._drawer.add_nav_item(key, label)
 

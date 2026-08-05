@@ -33,7 +33,7 @@ RESULTS  = BASE / "results"
 OUT_DIR  = BASE / "results" / "figures"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-LOLO_JSON = RESULTS / "eval_lolo_dino_lp_50shot_q10_multiseed"  / "lolo_results.json"
+LOLO_JSON = RESULTS / "eval_lolo_dinov3_vits_lp_20seed_clean_k20" / "lolo_results.json"
 PB_J1     = RESULTS / "eval_lolo_pb_J1"  / "lolo_pb_results.json"
 PB_J5     = RESULTS / "eval_lolo_pb_J5"  / "lolo_pb_results.json"
 PB_J10    = RESULTS / "eval_lolo_pb_J10" / "lolo_pb_results.json"

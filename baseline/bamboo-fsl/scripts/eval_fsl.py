@@ -115,6 +115,7 @@ def main(cfg: DictConfig) -> None:
     eval_split = cfg.evaluation.get("eval_split", "val")
     precomputed_cache = cfg.dataset.get("precomputed_cache", None)
     num_workers = int(cfg.dataset.get("num_workers", 0))
+    exclude_cells = list(cfg.dataset.get("exclude_cells", None) or [])
 
     eval_ds = FewShotDataset(
         root=cfg.dataset.root,
@@ -126,6 +127,7 @@ def main(cfg: DictConfig) -> None:
         cache_resize=cfg.dataset.get("cache_resize", 256),
         num_workers=num_workers,
         precomputed_cache=precomputed_cache,
+        exclude_cells=exclude_cells,
     )
     logger.info(f"Eval dataset ({eval_split}): {eval_ds}")
 
@@ -163,6 +165,7 @@ def main(cfg: DictConfig) -> None:
                     cache_resize=cfg.dataset.get("cache_resize", 256),
                     num_workers=num_workers,
                     precomputed_cache=precomputed_cache,
+                    exclude_cells=exclude_cells,
                 )
             center = classifier.compute_center_from_dataset(
                 center_ds, batch_size=64, num_workers=num_workers

@@ -192,6 +192,10 @@ def _fold_scores(
     maha.fit(fit_norm, fit_labels, n_known)
     knn = base.KNNScorer(k=knn_k, metric=knn_metric)
     knn.fit(fit_norm)
+    ncm = base.NCMScorer()
+    ncm.fit(fit_norm, fit_labels, n_known)
+    rmd = base.RelativeMahalanobisScorer(eps=maha_eps)
+    rmd.fit(fit_norm, fit_labels, n_known)
 
     # Build AGGREGATED query groups for cal / test-ID / test-OOD.
     rng = random.Random(split_seed + 777)
@@ -232,6 +236,11 @@ def _fold_scores(
         "test_id": base.score_energy(tid_logits, energy_T),
         "test_ood": base.score_energy(ood_logits, energy_T),
     }
+    scores["entropy"] = {
+        "cal": base.score_entropy(cal_logits),
+        "test_id": base.score_entropy(tid_logits),
+        "test_ood": base.score_entropy(ood_logits),
+    }
     scores["mahalanobis"] = {
         "cal": maha.score(cal_agg),
         "test_id": maha.score(tid_agg),
@@ -241,6 +250,16 @@ def _fold_scores(
         "cal": knn.score(cal_agg),
         "test_id": knn.score(tid_agg),
         "test_ood": knn.score(ood_agg),
+    }
+    scores["ncm"] = {
+        "cal": ncm.score(cal_agg),
+        "test_id": ncm.score(tid_agg),
+        "test_ood": ncm.score(ood_agg),
+    }
+    scores["rmd"] = {
+        "cal": rmd.score(cal_agg),
+        "test_id": rmd.score(tid_agg),
+        "test_ood": rmd.score(ood_agg),
     }
     for m in METHODS:
         for k, v in scores[m].items():

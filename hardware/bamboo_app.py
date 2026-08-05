@@ -31,7 +31,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from PyQt5.QtCore import Qt, QTimer
+import torch  # must load before Qt on Windows to avoid WinError 1114 DLL conflict
+
+from PyQt5.QtCore import QObject, QThread, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt5.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -47,6 +49,7 @@ from bamboo.screens.home import HomeScreen
 from bamboo.screens.result import ResultScreen
 from bamboo.screens.species_list import SpeciesListScreen
 from bamboo.screens.register import RegisterScreen
+from bamboo.screens.sync import SyncScreen
 from bamboo.widgets.drawer import MODE_BAMBOID, MODE_COLLECT
 from bamboo.mock_server import MockServer
 from collection.screens.capture import CaptureScreen
@@ -66,6 +69,27 @@ IDX_RESULT   = 1
 IDX_SPECIES  = 2
 IDX_REGISTER = 3
 IDX_COLLECT  = 4
+IDX_SYNC     = 5
+
+
+class _ModelWarmupWorker(QObject):
+    """Run model.warmup() off the main thread so cold-start JIT + LP training
+    don't freeze the UI on the first 'Identify Species' tap."""
+
+    finished = pyqtSignal()
+
+    def __init__(self, model, prototypes):
+        super().__init__()
+        self._model      = model
+        self._prototypes = prototypes
+
+    @pyqtSlot()
+    def run(self):
+        try:
+            self._model.warmup(self._prototypes)
+        except Exception:
+            pass
+        self.finished.emit()
 
 
 class MainWindow(QMainWindow):
@@ -84,6 +108,7 @@ class MainWindow(QMainWindow):
         self._setup_ui()
         self._mock_server.start()
         QTimer.singleShot(0, self._controller.init_camera)
+        QTimer.singleShot(0, self._start_model_warmup)
 
     # ------------------------------------------------------------------
     # UI setup
@@ -104,11 +129,14 @@ class MainWindow(QMainWindow):
         self._register = RegisterScreen(self._controller, self._model, self._db)
         self._collect  = CaptureScreen(self._controller)
 
+        self._sync     = SyncScreen(self._db)
+
         self._stack.addWidget(self._home)      # 0
         self._stack.addWidget(self._result)    # 1
         self._stack.addWidget(self._species)   # 2
         self._stack.addWidget(self._register)  # 3
         self._stack.addWidget(self._collect)   # 4
+        self._stack.addWidget(self._sync)      # 5
 
         root.addWidget(self._stack, stretch=1)
 
@@ -135,7 +163,28 @@ class MainWindow(QMainWindow):
         self._collect.new_session_requested.connect(self._start_collect_session)
         self._collect.close_app.connect(self.close)
 
+        self._sync.go_back.connect(self._go_home)
+        self._sync.nav_requested.connect(self._on_nav)
+        self._sync.mode_changed.connect(self._on_mode_changed)
+
         self._collect_session_started = False
+
+    # ------------------------------------------------------------------
+    # Model warmup
+    # ------------------------------------------------------------------
+
+    def _start_model_warmup(self):
+        """Launch a background warmup so first capture is as fast as subsequent ones."""
+        prototypes = self._db.get_all_prototypes()
+        worker = _ModelWarmupWorker(self._model, prototypes)
+        thread = QThread(self)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(thread.quit)
+        thread.finished.connect(thread.deleteLater)
+        self._warmup_thread = thread   # keep reference
+        self._warmup_worker = worker
+        thread.start()
 
     # ------------------------------------------------------------------
     # Camera lifecycle
@@ -159,7 +208,7 @@ class MainWindow(QMainWindow):
 
     def _on_nav(self, key: str):
         idx = {"identify": IDX_HOME, "species": IDX_SPECIES,
-               "register": IDX_REGISTER}.get(key, IDX_HOME)
+               "register": IDX_REGISTER, "sync": IDX_SYNC}.get(key, IDX_HOME)
         self._go_screen(idx)
 
     def _go_home(self):
@@ -183,6 +232,7 @@ class MainWindow(QMainWindow):
         self._species.sync_mode(mode)
         self._register.sync_mode(mode)
         self._collect.sync_mode(mode)
+        self._sync.sync_mode(mode)
 
     def _start_collect_session(self):
         session_id  = datetime.now().strftime("%Y%m%d_%H%M%S")

@@ -33,7 +33,7 @@ to eval_lolo.py). Does NOT touch annotated.json or the dataset.
 
 Usage:
   python scripts/analyze_lolo_seed_pooled.py                 # newest run, bangto
-  python scripts/analyze_lolo_seed_pooled.py --experiment eval_lolo_dino_lp_20seed_clean
+  python scripts/analyze_lolo_seed_pooled.py --experiment eval_lolo_dinov3_vits_lp_20seed_clean_k20
   python scripts/analyze_lolo_seed_pooled.py --species chinese-bamboo
 """
 from __future__ import annotations
@@ -695,7 +695,7 @@ def main() -> None:
                     help="profile/branch to plot: clean, low_quality (plain LOLO) "
                          "or part_balanced, random_k (part-balanced). Default: auto.")
     ap.add_argument("--order-ref", dest="order_ref",
-                    default="eval_lolo_dino_lp_20seed_clean",
+                    default="eval_lolo_dinov3_vits_lp_20seed_clean_k20",
                     help="experiment whose species/location accuracy ordering is "
                          "reused for the grid + bar-chart axes, so figures from "
                          "different runs line up cell-for-cell. Default: the canonical "

@@ -280,6 +280,7 @@ def _load_backbone(cfg: DictConfig, device: torch.device) -> EmbeddingNet:
         freeze_backbone=True,
         use_projection_head=mcfg.get("use_projection_head", False),
         embedding_dim=mcfg.get("embedding_dim", 256),
+        attention_pooling=mcfg.get("attention_pooling", False),
     )
     checkpoint_path = cfg.get("backbone_checkpoint", None)
     if checkpoint_path is not None:

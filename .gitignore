@@ -45,6 +45,7 @@ baseline/transfer.zip
 # Timestamped thesis backup snapshots
 baseline/bamboo-fsl/THESIS_bak_*.md
 baseline/bamboo-fsl/THESIS_defended_bak_*.md
+baseline/bamboo-fsl/THESIS_revisions_bak_*.md
 
 # Camera app captured photos (development test shots, not source code)
 hardware/camera_app/

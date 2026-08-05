@@ -75,12 +75,6 @@ class _FullImageOverlay(QWidget):
     def mousePressEvent(self, event):
         self.hide()
 
-_CONF = {
-    "green":  "background:#2e7d32; color:white; padding:4px 14px; border-radius:12px; font-weight:700; font-size:13px;",
-    "yellow": "background:#f57f17; color:white; padding:4px 14px; border-radius:12px; font-weight:700; font-size:13px;",
-    "red":    "background:#b71c1c; color:white; padding:4px 14px; border-radius:12px; font-weight:700; font-size:13px;",
-}
-
 
 class ResultScreen(QWidget):
     """Displays identification result and full species profile."""
@@ -124,10 +118,10 @@ class ResultScreen(QWidget):
         top_h.addSpacing(80)
         root.addWidget(top)
 
-        # ── Thumbnail strip + confidence ──────────────────────────────
+        # ── Thumbnail strip ───────────────────────────────────────────
         info = QWidget()
         self._info_widget = info
-        info.setFixedHeight(148)
+        info.setFixedHeight(110)
         info.setStyleSheet("background: #111;")
         info_v = QVBoxLayout(info)
         info_v.setContentsMargins(12, 10, 12, 8)
@@ -153,23 +147,6 @@ class ResultScreen(QWidget):
             self._thumb_scroll.viewport(), QScroller.TouchGesture
         )
         info_v.addWidget(self._thumb_scroll)
-
-        # Confidence row (centred below the strip)
-        conf_row = QHBoxLayout()
-        conf_row.setSpacing(8)
-        conf_row.addStretch()
-
-        self._conf_lbl = QLabel("Confidence")
-        self._conf_lbl.setStyleSheet("color: #888; font-size: 11px;")
-        conf_row.addWidget(self._conf_lbl)
-
-        self._conf_badge = QLabel("—")
-        self._conf_badge.setAlignment(Qt.AlignCenter)
-        self._conf_badge.setStyleSheet(_CONF["green"])
-        conf_row.addWidget(self._conf_badge)
-
-        conf_row.addStretch()
-        info_v.addLayout(conf_row)
 
         root.addWidget(info)
 
@@ -250,33 +227,16 @@ class ResultScreen(QWidget):
             ),
         )
 
-        # ── Confidence + species card ─────────────────────────────────────
+        # ── Species card ──────────────────────────────────────────────────
         if not results:
-            self._conf_lbl.setText("Result")
-            self._conf_badge.setText("No species registered")
-            self._conf_badge.setStyleSheet(_CONF["red"])
             self._card.clear()
             return
 
-        species_id, confidence = results[0]
+        species_id, _ = results[0]
 
-        # "Cannot be identified" sentinel
         if species_id == UNIDENTIFIED_ID:
-            self._conf_lbl.setText("Result")
-            self._conf_badge.setText("Cannot identify")
-            self._conf_badge.setStyleSheet(_CONF["red"])
             self._card.clear()
             return
-
-        pct = int(confidence * 100)
-        self._conf_lbl.setText("Confidence")
-        self._conf_badge.setText(f"{pct}% match")
-        if pct >= 80:
-            self._conf_badge.setStyleSheet(_CONF["green"])
-        elif pct >= 50:
-            self._conf_badge.setStyleSheet(_CONF["yellow"])
-        else:
-            self._conf_badge.setStyleSheet(_CONF["red"])
 
         species = self._db.get_species_by_id(species_id)
         if species:

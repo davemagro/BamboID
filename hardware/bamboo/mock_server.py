@@ -32,13 +32,10 @@ from __future__ import annotations
 
 import html
 import json
-import logging
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
-
-logger = logging.getLogger(__name__)
 
 # Import the sentinel so this module never hard-codes the magic value
 from bamboo.model import UNIDENTIFIED_ID
@@ -170,8 +167,8 @@ _PAGE = """\
 class _Handler(BaseHTTPRequestHandler):
     """Minimal request handler — attaches to server.db and server.model."""
 
-    def log_message(self, fmt, *args):  # silence default Apache-style log
-        logger.debug("MockServer %s " + fmt, self.address_string(), *args)
+    def log_message(self, fmt, *args):  # silence all HTTP access logs
+        pass
 
     # ── routing ──────────────────────────────────────────────────────────────
 
@@ -344,11 +341,6 @@ class MockServer:
             daemon=True,   # dies automatically when the main process exits
         )
         self._thread.start()
-        logger.info(
-            "MockServer started — http://0.0.0.0:%d  (open from any device on the LAN)",
-            self.actual_port,
-        )
-        print(f"[MockServer] http://0.0.0.0:{self.actual_port}  — open in browser to control mock inference")
 
     def stop(self) -> None:
         """Shut down the server gracefully.  Safe to call even if not started."""
@@ -356,7 +348,6 @@ class MockServer:
             self._server.shutdown()
             self._server.server_close()
             self._server = None
-            logger.info("MockServer stopped")
 
     # ── properties ───────────────────────────────────────────────────────────
 

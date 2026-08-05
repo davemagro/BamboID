@@ -1,0 +1,45 @@
+defaults:
+  - dataset: bamboo
+  - model: dinov3_vits16
+  - evaluation: linear_probe
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: eval_lolo_dinov3_vits_attn_pooling_k20
+
+seed: 42
+backbone_checkpoint: null
+
+model:
+  attention_pooling: true
+
+lolo:
+  k_shot: 20
+  gallery_seed: 42
+  gallery_seeds: [42, 123, 456, 789, 1337, 2024, 3141, 9999, 7777, 5555,
+                  111, 222, 333, 444, 555, 666, 777, 888, 999, 1111]
+  n_query: 5
+  min_image_draws: 3
+
+  exclude_species_flags: [possibly_wrong, definitely_wrong]
+  annotated_json: results/annotated.json
+  exclude_cells: []
+
+  rpi_location_prefixes:
+    - "ua-"
+    - "nagdayao-"
+    - "calog-road-side"
+    - "millamena"
+
+camera_profiles:
+  - name: clean
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

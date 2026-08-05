@@ -275,6 +275,7 @@ class HomeScreen(QWidget):
             ("identify", "📷  Identify"),
             ("species",  "🌿  Species"),
             ("register", "➕  Register"),
+            ("sync",     "☁️  Sync Gallery"),
         ):
             self._drawer.add_nav_item(key, label)
 
@@ -547,12 +548,8 @@ class HomeScreen(QWidget):
         self._live_name.setStyleSheet(
             "color: #e0e0e0; font-size: 15px; font-style: italic;"
         )
-        self._live_conf = QLabel("—")
-        self._live_conf.setStyleSheet("color: #888; font-size: 12px;")
-
         text_v.addStretch()
         text_v.addWidget(self._live_name)
-        text_v.addWidget(self._live_conf)
         text_v.addStretch()
         h.addLayout(text_v, stretch=1)
 
@@ -933,6 +930,10 @@ class HomeScreen(QWidget):
         self._end_session()
         self.identify_done.emit(paths, results)
 
+    # Minimum captures before a live prediction is displayed.  Matches the
+    # query size used for OOD tau calibration in model._compute_ood_tau.
+    _MIN_QUERY_FOR_RESULT = 3
+
     def _update_live_result(self):
         """Refresh the live-result panel from _query_paths / _current_results."""
         n     = len(self._query_paths)
@@ -942,7 +943,6 @@ class HomeScreen(QWidget):
         if not results:
             self._live_name.setText("No species registered")
             self._live_name.setStyleSheet("color: #888; font-size: 15px;")
-            self._live_conf.setText("Register species first")
             self._photo_count_badge.setText(n_str)
             self._photo_count_badge.setStyleSheet(
                 "background: #252525; color: #666; border-radius: 10px;"
@@ -950,6 +950,20 @@ class HomeScreen(QWidget):
             )
             return
 
+        if n < self._MIN_QUERY_FOR_RESULT:
+            self._live_name.setText("Collecting…")
+            self._live_name.setStyleSheet(
+                "color: #888; font-size: 15px; font-style: italic;"
+            )
+            self._photo_count_badge.setText(n_str)
+            self._photo_count_badge.setStyleSheet(
+                "background: #252525; color: #666; border-radius: 10px;"
+                " padding: 4px 10px; font-size: 11px; font-weight: 700;"
+            )
+            self._add_photo_btn.setText("Add more photo")
+            return
+
+        self._add_photo_btn.setText("+ Add Photo")
         sid, conf = results[0]
 
         if sid == UNIDENTIFIED_ID:
@@ -957,8 +971,6 @@ class HomeScreen(QWidget):
             self._live_name.setStyleSheet(
                 "color: #ef9a9a; font-size: 15px; font-style: normal;"
             )
-            self._live_conf.setText("Specimen not recognised")
-            self._live_conf.setStyleSheet("color: #888; font-size: 12px;")
             self._photo_count_badge.setText(n_str)
             self._photo_count_badge.setStyleSheet(
                 "background: #2e1010; color: #ef9a9a; border-radius: 10px;"
@@ -995,10 +1007,6 @@ class HomeScreen(QWidget):
         self._live_name.setText(name)
         self._live_name.setStyleSheet(
             "color: #e0e0e0; font-size: 15px; font-style: italic;"
-        )
-        self._live_conf.setText(f"{pct}% confidence")
-        self._live_conf.setStyleSheet(
-            f"color: {conf_color}; font-size: 12px; font-weight: 600;"
         )
         self._photo_count_badge.setText(n_str)
         self._photo_count_badge.setStyleSheet(badge_style)

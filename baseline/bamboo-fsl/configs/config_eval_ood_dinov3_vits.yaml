@@ -1,0 +1,43 @@
+defaults:
+  - dataset: bamboo
+  - model: dinov3_vits16            # DINOv3 ViT-S+/16 (4 register tokens, 384-dim)
+  - _self_
+
+project_name: bamboo-fsl
+experiment_name: eval_ood_dinov3_vits
+
+seed: 42
+backbone_checkpoint: null
+
+ood:
+  n_holdout: 4
+  n_folds: 5
+  holdout_species: null
+  seed: 42
+
+  id_train_frac: 0.7
+  min_images_per_known: 4
+
+  annotated_json: results/annotated.json
+  exclude_species_flags: [possibly_wrong, definitely_wrong]
+
+  knn_k: 5
+  knn_metric: cosine
+  energy_T: 1.0
+  mahalanobis_eps: 1.0e-6
+
+  probe_n_steps: 100
+  probe_lr: 0.01
+  probe_weight_decay: 0.001
+
+  redraw_attempts: 50
+
+output_dir: ${hydra:runtime.cwd}/results/${experiment_name}
+log_dir: ${hydra:runtime.cwd}/logs/${experiment_name}
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/logs/hydra/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/logs/hydra/multirun/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}
