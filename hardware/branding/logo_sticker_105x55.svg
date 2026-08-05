@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 220" width="420" height="220">
+  <title>BamboID device logo sticker — full color, 105mm x 55mm at 4px/mm</title>
+
+  <!-- badge ground (the sticker cut line is this rounded rect) -->
+  <rect x="0" y="0" width="420" height="220" rx="28" fill="#123B2A"/>
+
+  <!-- viewfinder brackets -->
+  <g fill="none" stroke="#EAF3E4" stroke-width="9" stroke-linecap="round">
+    <path d="M32,70 L32,52 Q32,40 44,40 L62,40"/>
+    <path d="M142,40 L160,40 Q172,40 172,52 L172,70"/>
+    <path d="M172,150 L172,168 Q172,180 160,180 L142,180"/>
+    <path d="M62,180 L44,180 Q32,180 32,168 L32,150"/>
+  </g>
+
+  <!-- bamboo leaf sprig inside the frame -->
+  <g>
+    <path d="M102,55 L102,77" stroke="#7FBF4D" stroke-width="7" stroke-linecap="round"/>
+    <path d="M102,70 Q62,95 52,140 Q92,115 102,70 Z" fill="#7FBF4D"/>
+    <path d="M102,70 Q82,115 97,155 Q117,110 102,70 Z" fill="#A9D75F"/>
+    <path d="M102,70 Q117,115 152,135 Q137,90 102,70 Z" fill="#7FBF4D"/>
+  </g>
+
+  <!-- wordmark + subtitle -->
+  <text x="192" y="108" font-family="'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="50" font-weight="800" letter-spacing="1"><tspan fill="#F4F8EF">Bambo</tspan><tspan fill="#F0B84B">ID</tspan></text>
+  <text x="194" y="140" font-family="'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="1.6" fill="#A9D75F">BAMBOO SPECIES IDENTIFIER</text>
+</svg>

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 90" width="240" height="90">
+  <title>BamboID device logo sticker — single-ink monochrome, 60mm x 22.5mm at 4px/mm</title>
+
+  <!-- badge ground with cut-line border -->
+  <rect x="1.5" y="1.5" width="237" height="87" rx="15" fill="#FFFFFF" stroke="#111111" stroke-width="3"/>
+
+  <!-- viewfinder brackets -->
+  <g fill="none" stroke="#111111" stroke-width="4" stroke-linecap="round">
+    <path d="M18,28 L18,21 Q18,16 23,16 L30,16"/>
+    <path d="M62,16 L69,16 Q74,16 74,21 L74,28"/>
+    <path d="M74,64 L74,71 Q74,76 69,76 L62,76"/>
+    <path d="M30,76 L23,76 Q18,76 18,71 L18,64"/>
+  </g>
+
+  <!-- bamboo leaf sprig inside the frame -->
+  <g fill="#111111">
+    <path d="M46,24 L46,33" stroke="#111111" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <path d="M46,30 Q30,40 26,58 Q42,48 46,30 Z"/>
+    <path d="M46,30 Q38,48 44,64 Q52,46 46,30 Z"/>
+    <path d="M46,30 Q52,48 66,56 Q60,38 46,30 Z"/>
+  </g>
+
+  <!-- wordmark -->
+  <text x="86" y="56" font-family="'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="0.5" fill="#111111">BamboID</text>
+</svg>
