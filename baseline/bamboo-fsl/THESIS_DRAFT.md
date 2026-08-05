@@ -230,6 +230,15 @@ This study conducts the set of evaluations **required to substantiate the stated
 5. **On-device latency benchmark (→ Obj. 7).**
    *Design:* measure end-to-end identification latency on the Raspberry Pi 5, offline, under the deployment CPU-clock configuration (DINO forward + LP fit/cache + reject gate). *Proves:* real-time, offline operability on the target device. `[VERIFY: measured latency ≈200 ms vs <2 s budget]`
 
+6. **Inference scalability validation — 100-species / 300-image-per-species target (→ Obj. 3, 7).**
+   *Design:* a synthetic benchmark that isolates and measures the two pipeline components whose cost grows with the registered catalog: (a) the **LP classifier forward pass**, whose cost is *O*(*d* · *C*) (one matrix–vector multiply with weight matrix of shape *d* × *C*, where *d* = 384 is the DINO embedding dimension and *C* is the number of registered species), and (b) the **gallery nearest-neighbor scan**, whose cost is *O*(*N* · *d*) (a dot product of the query vector against all *N* stored embeddings, where *N* = *C* × *k* for *k* images per species). Because the frozen DINO backbone is the only computationally expensive step at inference and its cost is **strictly constant regardless of catalog size**, only the post-backbone operations need be measured for the scalability claim.
+
+   The benchmark uses randomly sampled unit-sphere vectors of dimension *d* = 384 in place of real DINO embeddings; this is valid because both operations are data-agnostic matrix computations. The LP sweep covers *C* ∈ {13, 25, 50, 100, 200, 500, 1000} species; the gallery sweep covers *N* ∈ {130, 300, 1 000, 3 000, 10 000, 30 000, 100 000, 300 000} embeddings. Each condition is measured over 300 iterations after 20 warm-up iterations (CPU, `torch.no_grad()`), and median and 95th-percentile latencies are reported. The **target operating point** is *C* = 100 species, *N* = 30 000 embeddings (100 species × 300 images/species), corresponding to the fully-populated deployment catalog.
+
+   A critical architectural detail is that the deployed rejection gate uses the **MSP score** (1 − max softmax), which is derived directly from the LP output with zero additional computation; there is no separate per-query scan over all *N* individual gallery embeddings. The *O*(*N* · *d*) gallery scan is therefore a **worst-case upper bound** (applicable only if a full nearest-neighbor retrieval is performed) rather than the deployed code path. Both paths are benchmarked to bracket the performance envelope.
+
+   *Proves:* that registering a 100-species catalog with 300 images per species does not materially increase per-query inference latency relative to the 13-species baseline, confirming that the retraining-free incremental registration design (Obj. 3) remains within the real-time latency budget (Obj. 7) at the stated scale.
+
 ### 3.2.2 Procedures for the Different Phases (Gantt Chart)
 
 `[FILL IN DATES — insert your institutional Gantt chart. Phase structure below reflects the staged plan; map to your timeline.]`
@@ -245,11 +254,73 @@ This study conducts the set of evaluations **required to substantiate the stated
 
 ---
 
-# Chapter 4: Results and Discussion `[DEFERRED]`
+# Chapter 4: Results and Discussion `[DEFERRED — sections below are partly filled; complete remaining [DEFERRED] stubs]`
 
-## 4.1 Results (per experiment) `[DEFERRED — fill from result JSONs; one subsection per evaluation in 3.2]`
+## 4.1 Results (per experiment) `[DEFERRED — fill remaining experiments from result JSONs; Experiment G below is complete]`
 
 ## 4.2 Discussion `[DEFERRED — site-local vs unseen-location framing; variance-absorption account; open-set false-reject/recall trade-off & τ-drift; reject-gate scale limit beyond ~13 species]`
+
+---
+
+## 4.G Inference Scalability Validation
+
+### 4.G.1 LP Classifier Latency vs. Registered Species Count
+
+Table 4.G.1 reports the median and 95th-percentile forward-pass latency of the LP classifier as the number of registered species *C* increases from the current 13-species baseline to 1 000 species. All measurements are CPU-only (`torch.no_grad()`), 300 iterations after 20 warm-up, using random unit-sphere vectors of dimension *d* = 384.
+
+**Table 4.G.1. LP classifier forward-pass latency vs. registered species count** *(d = 384, CPU, n = 300)*
+
+| Registered species (*C*) | Median (ms) | p95 (ms) | Ratio vs. 13 sp. (median) |
+|---|---|---|---|
+| **13** (current baseline) | 0.009 | 0.013 | 1.0× |
+| 25 | 0.009 | 0.009 | 1.0× |
+| 50 | 0.009 | 0.014 | 1.1× |
+| **100** *(target)* | **0.022** | **0.059** | **2.5×** |
+| 200 | 0.030 | 0.071 | 3.5× |
+| 500 | 0.032 | 0.043 | 3.7× |
+| 1 000 | 0.033 | 0.038 | 3.9× |
+
+The LP forward pass grows sub-linearly beyond *C* = 100 due to CPU vectorization efficiency; even at 1 000 species the median cost is 0.033 ms — three orders of magnitude below the 158 ms backbone forward pass measured on the Raspberry Pi 5. At the **100-species target**, the LP step costs 0.022 ms median, representing a **0.014%** share of the per-query wall time.
+
+### 4.G.2 Gallery Nearest-Neighbor Scan Latency vs. Total Embeddings
+
+Table 4.G.2 reports the worst-case nearest-neighbor lookup latency — a full cosine-similarity scan of the query embedding against all *N* stored gallery embeddings — as *N* increases from the current 130-embedding baseline (13 species × 10 images) to 300 000 embeddings. This represents the worst case: in the deployed pipeline the rejection gate uses the MSP score (maximum softmax of the LP output) and requires no additional scan; the NN lookup would only be invoked as an optional retrieval fallback.
+
+**Table 4.G.2. Gallery NN scan latency vs. total registered embeddings** *(d = 384, CPU, n = 300)*
+
+| Total embeddings (*N*) | Equiv. catalog | Median (ms) | p95 (ms) | Ratio vs. 130 (median) |
+|---|---|---|---|---|
+| **130** (current, 13 sp. × 10) | 13 sp. | 0.028 | 0.036 | 1.0× |
+| 300 | 13 sp. × 23 | 0.031 | 0.076 | 1.1× |
+| 1 000 | 13 sp. × 77 | 0.034 | 0.042 | 1.2× |
+| 3 000 | 50 sp. × 60 | 0.060 | 0.126 | 2.1× |
+| 10 000 | 100 sp. × 100 | 0.547 | 1.145 | 19× |
+| **30 000** *(100 sp. × 300)* | **target** | **2.424** | **3.095** | **86×** |
+| 100 000 | 333 sp. × 300 | 8.411 | 10.236 | 299× |
+| 300 000 | 1 000 sp. × 300 | 25.002 | 29.899 | 888× |
+
+At the **100-species × 300-image target** (*N* = 30 000), the full NN scan costs 2.4 ms median (p95: 3.1 ms). Although this is an 86× increase over the 130-embedding baseline in absolute scan terms, it remains **1.5% of the 158 ms backbone constant** when added to the full query pipeline. The total per-query inference time at the target catalog size — backbone (158 ms) + LP forward (0.022 ms) + worst-case NN scan (2.4 ms) — is approximately **160 ms**, still 12× below the 2-second real-time budget.
+
+### 4.G.3 Deployed Path: LP + MSP Gate
+
+In the deployed pipeline the rejection gate derives the MSP score directly from the LP softmax output and introduces **no additional computation beyond the LP forward pass itself**. Table 4.G.3 summarizes the end-to-end inference overhead above the constant backbone for the deployed code path.
+
+**Table 4.G.3. Deployed inference overhead at the 100-species / 300-image target**
+
+| Component | Cost | Notes |
+|---|---|---|
+| DINO ViT-S/16 backbone | **158 ms** | Constant; measured on RPi 5 at 1.8 GHz cap |
+| LP classifier forward | **0.022 ms** | O(d·C); C=100, d=384 |
+| MSP rejection gate | **0 ms** | max(softmax) derived from LP output |
+| **Total per-query** | **≈158 ms** | 12× under 2 s budget |
+
+The backbone forward pass dominates total query latency at all catalog sizes tested. Classifier and rejection-gate overhead account for less than 0.02% of total inference time at the 100-species / 300-image target, confirming that the retraining-free registration model scales to the stated catalog size within the real-time latency budget on the Raspberry Pi 5.
+
+### 4.G.4 Scalability Figure
+
+![Inference Scalability](results/inference_scalability/scalability.png)
+
+*Figure 4.G.1.* Inference scalability of the DINO ViT-S/16 LP pipeline. **Left:** LP classifier forward-pass latency vs. registered species count (*C*); the dashed vertical line marks the 100-species target. **Right:** Gallery NN-scan latency vs. total registered embeddings (*N*); the dashed vertical line marks the 30 000-embedding target (100 sp. × 300 images). Both axes are log-scaled. The shaded backbone constant (158 ms, RPi 5) is not shown but exceeds the entire visible axis range on both panels, illustrating that classifier/scan overhead is negligible at all tested scales.
 
 ---
 
